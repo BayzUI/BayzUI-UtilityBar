@@ -1,0 +1,55 @@
+## Interface: 16001
+## Title: BayzUI - Utility Bar
+## Title-enUS: BayzUI - Utility Bar
+## Title-koKR: BayzUI - Utility Bar
+## Title-deDE: BayzUI - Utility Bar
+## Title-frFR: BayzUI - Utility Bar
+## Title-esES: BayzUI - Utility Bar
+## Title-esMX: BayzUI - Utility Bar
+## Title-ruRU: BayzUI - Utility Bar
+## Title-zhCN: BayzUI - Utility Bar
+## Title-zhTW: BayzUI - Utility Bar
+## Notes: Utility items, professions and class skills for WoW Forever (/bzub, /bayzuiutilitybar)
+## Notes-enUS: Utility items, professions and class skills for WoW Forever (/bzub, /bayzuiutilitybar)
+## Notes-koKR: 가방의 사용 아이템, 전문기술, 직업 보조 스킬을 분류별로 모아 보여주는 단축바 (/bzub, /bayzuiutilitybar)
+## Notes-deDE: Nützliche Gegenstände, Berufe und Klassenfähigkeiten übersichtlich in einer Leiste (/bzub, /bayzuiutilitybar)
+## Notes-frFR: Objets utilisables, métiers et compétences de classe regroupés dans une barre pratique (/bzub, /bayzuiutilitybar)
+## Notes-esES: Objetos utilizables, profesiones y habilidades de clase agrupados en una barra práctica (/bzub, /bayzuiutilitybar)
+## Notes-esMX: Objetos utilizables, profesiones y habilidades de clase agrupados en una barra práctica (/bzub, /bayzuiutilitybar)
+## Notes-ruRU: Полезные предметы, профессии и классовые умения на удобной панели (/bzub, /bayzuiutilitybar)
+## Notes-zhCN: 自动分类显示背包可用物品、专业技能与职业辅助技能的快捷栏 (/bzub, /bayzuiutilitybar)
+## Notes-zhTW: 自動分類顯示背包可用物品、專業技能與職業輔助技能的快捷列 (/bzub, /bayzuiutilitybar)
+## X-License: GPL-3.0
+## X-Website: https://github.com/BayzUI/BayzUI-UtilityBar
+## Author: BayzUI
+## Version: 1.0.0
+## Category: BayzUI
+## X-Donate: https://buymeacoffee.com/qqhrqqhr2
+## IconTexture: Interface\AddOns\BayzUI-UtilityBar\Media\Icon
+## AddonCompartmentFunc: BayzUI_UtilityBar_OnAddonCompartmentClick
+## X-Curse-Project-ID: 1741884
+## OptionalDeps: BayzUI-Data
+## SavedVariables: BayzUI_UtilityBarDB, BayzUI_SharedData, BayzUI_ShareStore_UtilityBar
+
+Libs\BayzUIGamePad\GamePad.lua
+Libs\BayzUISkin\Skin.lua
+Libs\BayzUIShare\Share.lua
+Libs\BayzUIKit\Kit.lua
+Libs\BayzUISettings\Settings.lua
+Core\Init.lua
+Core\UIKit.lua
+Core\Locales.lua
+Data\Items.lua
+Data\Spells.lua
+Data\NameRules.lua
+Modules\Facts.lua
+Modules\Catalog.lua
+Modules\Memo.lua
+Modules\PetSummon.lua
+UI\Skeleton.lua
+UI\Painter.lua
+UI\Bar.lua
+UI\MemoEditor.lua
+UI\LanguageDropdown.lua
+UI\OptionsWindow.lua
+Modules\Dev.lua
