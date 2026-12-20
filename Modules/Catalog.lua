@@ -473,12 +473,42 @@ local function scanSpells()
     return before ~= C._spellSig
 end
 
+local function bestOnlySignature()
+    local okL, lvl = call(_G.UnitLevel, "player")
+    lvl = okL and Kit.Num(lvl) or 999
+    local ids = {}
+    for id in pairs(present) do
+        local r = itemClass[id]
+        if r and (r.cat == "food" or r.cat == "potion" or r.cat == "bandage") then
+            ids[#ids + 1] = id
+        end
+    end
+    table.sort(ids)
+    local parts = { tostring(lvl) }
+    for i = 1, #ids do
+        local id = ids[i]
+        local r = itemClass[id]
+        parts[#parts + 1] = id .. ":" .. (r.effect or "") .. ":" .. (r.minLevel or 0) .. ":" .. (r.ilvl or 0)
+    end
+    return table.concat(parts, ";")
+end
+
 function C.Process()
     local changed = false
     if next(dirtyBags) then changed = scanBags() or changed end
     if next(dirtySlots) then changed = scanSlots() or changed end
     if spellsDirty then changed = scanSpells() or changed end
-    if (changed or ns.db and ns.db.bestOnly) and ns.RequestLayout then ns.RequestLayout() end
+    local bestChanged = false
+    if ns.db and ns.db.bestOnly then
+        local sig = bestOnlySignature()
+        if sig ~= C._bestSig then
+            C._bestSig = sig
+            bestChanged = true
+        end
+    else
+        C._bestSig = nil
+    end
+    if (changed or bestChanged) and ns.RequestLayout then ns.RequestLayout() end
     if ns.Painter then ns.Painter.MarkAll("counts") end
     return changed
 end
@@ -508,33 +538,66 @@ local function byName(a, b)
     return a.key < b.key
 end
 
+function C.IsFavorite(hideKey)
+    local db = ns.db
+    return (db and type(db.favorites) == "table" and hideKey and db.favorites[hideKey] == true) and true or false
+end
+
+function C.ToggleFavorite(hideKey)
+    local db = ns.db
+    if not (db and type(hideKey) == "string" and hideKey ~= "") then return nil end
+    if type(db.favorites) ~= "table" then db.favorites = {} end
+    local on = not db.favorites[hideKey]
+    db.favorites[hideKey] = on and true or nil
+    if on and type(db.categories) == "table" and db.categories.favorites == nil then
+        db.categories.favorites = true
+    end
+    if ns.RequestLayout then ns.RequestLayout() end
+    if ns.ConfigFrame and ns.ConfigFrame:IsShown() and ns.ConfigFrame.updateLabels then
+        ns.ConfigFrame.updateLabels()
+    end
+    return on
+end
+
 function C.Plan()
     local db = ns.db or {}
-    local cats, hidden = db.categories or {}, db.hidden or {}
+    local cats, hidden, favs = db.categories or {}, db.hidden or {}, db.favorites or {}
+    local favEnabled = cats.favorites ~= false
     local byCat = {}
     local function add(e)
-        local list = byCat[e.category]
+        local targetCat = e.category
+        if favEnabled and e.hideKey and favs[e.hideKey] then
+            e.isFavorite = true
+            e.origCategory = e.category
+            e.category = "favorites"
+            targetCat = "favorites"
+        end
+        local list = byCat[targetCat]
         if not list then
             list = {}
-            byCat[e.category] = list
+            byCat[targetCat] = list
         end
         list[#list + 1] = e
     end
     local items = {}
     for id, count in pairs(present) do
         local r = itemClass[id]
-        if r and cats[r.cat] and not hidden["item:" .. id] then
-            items[#items + 1] = { type = "item", id = id, key = "item:" .. id, hideKey = "item:" .. id, category = r.cat,
+        local hideKey = "item:" .. id
+        local pinned = favEnabled and favs[hideKey] == true
+        if r and (cats[r.cat] or pinned) and not hidden[hideKey] then
+            items[#items + 1] = { type = "item", id = id, key = hideKey, hideKey = hideKey, category = r.cat,
                 name = itemName(id), icon = itemIcon(id), plainCount = count, lowThreshold = r.low, effect = r.effect,
                 minLevel = r.minLevel, ilvl = r.ilvl }
         end
     end
-    if cats.trinket then
-        for _, slot in ipairs(C.EQUIP_SLOTS) do
-            local e = equipped[slot]
-            if e and not hidden["item:" .. e.id] then
+    for _, slot in ipairs(C.EQUIP_SLOTS) do
+        local e = equipped[slot]
+        if e then
+            local hideKey = "item:" .. e.id
+            local pinned = favEnabled and favs[hideKey] == true
+            if (cats.trinket or pinned) and not hidden[hideKey] then
                 local okT, tex = call(_G.GetInventoryItemTexture, "player", slot)
-                items[#items + 1] = { type = "item", id = e.id, key = "slot:" .. slot, hideKey = "item:" .. e.id,
+                items[#items + 1] = { type = "item", id = e.id, key = "slot:" .. slot, hideKey = hideKey,
                     inventorySlot = slot, category = "trinket", name = itemName(e.id),
                     icon = okT and (Kit.Num(tex) or Kit.Str(tex)) or itemIcon(e.id) }
             end
@@ -542,7 +605,16 @@ function C.Plan()
     end
     if db.bestOnly then
         local okL, lvl = call(_G.UnitLevel, "player")
-        items = NR.FilterBest(items, okL and Kit.Num(lvl) or 999)
+        local pinnedItems, normalItems = {}, {}
+        for _, it in ipairs(items) do
+            if favEnabled and favs[it.hideKey] then
+                pinnedItems[#pinnedItems + 1] = it
+            else
+                normalItems[#normalItems + 1] = it
+            end
+        end
+        items = NR.FilterBest(normalItems, okL and Kit.Num(lvl) or 999)
+        for _, it in ipairs(pinnedItems) do items[#items + 1] = it end
     end
     for _, e in ipairs(items) do add(e) end
 
@@ -550,7 +622,8 @@ function C.Plan()
     local fam = {}
     for _, s in ipairs(spells) do
         local hideKey = "spell:" .. s.lowerName
-        if cats[s.category] and not hidden[hideKey] then
+        local pinned = favEnabled and favs[hideKey] == true
+        if (cats[s.category] or pinned) and not hidden[hideKey] then
             local key = all and (hideKey .. ":" .. s.id) or hideKey
             local e = { type = "spell", id = s.id, key = key, hideKey = hideKey, category = s.category, name = s.name,
                 lowerName = s.lowerName, icon = s.icon, lowRank = s.lowRank }

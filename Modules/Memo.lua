@@ -197,3 +197,89 @@ function M.QuestLink(questID)
     end
     return nil
 end
+
+function M.Search(query)
+    local list = M.List()
+    query = Kit.Str(query) or ""
+    local q = ns.LowerText(query:match("^%s*(.-)%s*$") or "")
+    if q == "" then
+        local out = {}
+        for i = 1, #list do out[i] = list[i] end
+        return out
+    end
+    local out = {}
+    for _, m in ipairs(list) do
+        local name = ns.LowerText(M.Name(m.id))
+        local title = ns.LowerText(M.Title(m) or "")
+        local body = ns.LowerText(M.Plain(m.text))
+        if name:find(q, 1, true) or title:find(q, 1, true) or body:find(q, 1, true) then
+            out[#out + 1] = m
+        end
+    end
+    return out
+end
+
+function M.ShareLine(memo)
+    if type(memo) ~= "table" then return "" end
+    local text = Kit.Str(memo.text) or ""
+    local first = ""
+    for line in (text .. "\n"):gmatch("(.-)\r?\n") do
+        local clean = M.Plain(line):gsub("|", ""):gsub("[\1-\31\127]", " "):gsub("%s+", " "):match("^%s*(.-)%s*$") or ""
+        if clean ~= "" then
+            first = clean
+            break
+        end
+    end
+    local title = M.Title(memo)
+    if title then
+        title = M.Plain(title):gsub("|", ""):gsub("[\1-\31\127]", " "):gsub("%s+", " "):match("^%s*(.-)%s*$") or ""
+    end
+    local out
+    if title and title ~= "" and first ~= "" then
+        out = "[" .. title .. "] " .. first
+    elseif first ~= "" then
+        out = first
+    elseif title and title ~= "" then
+        out = title
+    else
+        return ""
+    end
+    return Kit.Cut(out, 220, "...") or ""
+end
+
+local function boolCall(fn)
+    if type(fn) ~= "function" then return false end
+    local ok, v = pcall(fn)
+    return ok and Kit.Bool(v) == true
+end
+
+function M.DefaultShareChannel()
+    if boolCall(_G.IsInRaid) then return "RAID" end
+    if boolCall(_G.IsInGroup) then return "PARTY" end
+    if boolCall(_G.IsInGuild) then return "GUILD" end
+    return "SAY"
+end
+
+function M.ResolveShareChannel(pref)
+    if pref == "RAID" and boolCall(_G.IsInRaid) then return "RAID" end
+    if pref == "PARTY" then
+        if boolCall(_G.IsInRaid) then return "RAID" end
+        if boolCall(_G.IsInGroup) then return "PARTY" end
+    end
+    if pref == "GUILD" and boolCall(_G.IsInGuild) then return "GUILD" end
+    if pref == "SAY" then return "SAY" end
+    return M.DefaultShareChannel()
+end
+
+function M.ShareToChat(id, preferredChannel)
+    if Kit.InCombat() then return false, "combat" end
+    local memo = M.Get(id)
+    local line = M.ShareLine(memo)
+    if line == "" then return false, "empty" end
+    local chan = M.ResolveShareChannel(preferredChannel)
+    local send = _G.SendChatMessage
+    if type(send) ~= "function" then return false, "unavailable" end
+    local ok = pcall(send, line, chan)
+    if not ok then return false, "error" end
+    return true, chan, line
+end

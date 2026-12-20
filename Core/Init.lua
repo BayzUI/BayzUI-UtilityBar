@@ -24,27 +24,29 @@ ns.Style = {
 }
 
 ns.DEFAULT_ORDER = {
-    "potion", "trinket", "elixir", "weaponbuff", "food", "bandage", "camping", "quest", "travel",
+    "favorites", "potion", "trinket", "elixir", "weaponbuff", "food", "bandage", "camping", "quest", "travel",
     "engineering", "other", "profession", "forms", "classskill", "reagent", "memo",
 }
 
 ns.DEFAULTS = {
-    size          = 36,
-    columns       = 8,
-    locked        = false,
-    visible       = true,
-    opacity       = 1,
-    fade          = false,
-    categories    = {},
-    collapsed     = {},
-    hidden        = {},
-    language      = "auto",
-    unified       = false,
-    spellRanks    = "highest",
-    bestOnly      = false,
-    growUp        = false,
-    lowStockWarn  = true,
-    autoSummonPet = false,
+    size           = 36,
+    columns        = 8,
+    locked         = false,
+    visible        = true,
+    opacity        = 1,
+    fade           = false,
+    categories     = {},
+    collapsed      = {},
+    hidden         = {},
+    favorites      = {},
+    language       = "auto",
+    unified        = false,
+    spellRanks     = "highest",
+    bestOnly       = false,
+    growUp         = false,
+    lowStockWarn   = true,
+    autoSummonPet  = false,
+    worldBuffTimer = false,
 }
 
 ns.LANG_CODES = { auto = true, koKR = true, enUS = true, deDE = true, frFR = true, esES = true, ruRU = true,
@@ -131,6 +133,19 @@ ns.MIGRATIONS = {
     [3] = function(db)
         if type(db.memos) ~= "table" then db.memos = { list = {}, nextId = 1 } end
     end,
+
+    [4] = function(db)
+        if type(db.favorites) ~= "table" then db.favorites = {} end
+        if type(db.order) == "table" then
+            local have = false
+            for _, k in ipairs(db.order) do
+                if k == "favorites" then have = true break end
+            end
+            if not have then table.insert(db.order, 1, "favorites") end
+        end
+        if type(db.categories) == "table" and db.categories.favorites == nil then db.categories.favorites = true end
+        if type(db.collapsed) == "table" and db.collapsed.favorites == nil then db.collapsed.favorites = false end
+    end,
 }
 
 local function clampNumber(v, lo, hi, default)
@@ -158,7 +173,7 @@ function ns.NormalizeDB(db)
     if db.manualWidth ~= nil then db.manualWidth = clampNumber(db.manualWidth, 190, 900, nil) end
     if db.manualHeight ~= nil then db.manualHeight = clampNumber(db.manualHeight, 48, 900, nil) end
     for _, key in ipairs({ "locked", "visible", "fade", "unified", "bestOnly", "growUp", "lowStockWarn",
-        "autoSummonPet" }) do
+        "autoSummonPet", "worldBuffTimer" }) do
         db[key] = boolOr(db[key], ns.DEFAULTS[key])
     end
     if db.spellRanks ~= "all" then db.spellRanks = "highest" end
@@ -175,6 +190,7 @@ function ns.NormalizeDB(db)
     db.categories.bomb = nil
     if type(db.collapsed) ~= "table" then db.collapsed = {} end
     if type(db.hidden) ~= "table" then db.hidden = {} end
+    if type(db.favorites) ~= "table" then db.favorites = {} end
 
     local valid = {}
     for _, key in ipairs(ns.DEFAULT_ORDER) do valid[key] = true end

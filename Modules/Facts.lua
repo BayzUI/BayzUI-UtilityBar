@@ -11,6 +11,7 @@ F.CAST_TAIL = 0.5
 
 local states = {}
 function F.State(key)
+    if key == nil then return {} end
     local st = states[key]
     if not st then
         st = {}
@@ -18,7 +19,15 @@ function F.State(key)
     end
     return st
 end
-function F.ForgetState(key) states[key] = nil end
+function F.ForgetState(key)
+    if key ~= nil then states[key] = nil end
+end
+function F.PruneStates(activeKeys)
+    if type(activeKeys) ~= "table" then return end
+    for key in pairs(states) do
+        if not activeKeys[key] then states[key] = nil end
+    end
+end
 
 local function call(fn, ...)
     if type(fn) ~= "function" then return false end
@@ -372,13 +381,14 @@ function F.ActiveForms()
 end
 
 function F.IsActiveForm(entry, ids, names)
-    if entry.type ~= "spell" or entry.category ~= "forms" then return false end
+    if entry.type ~= "spell" or (entry.category ~= "forms" and entry.origCategory ~= "forms") then return false end
     if ids[entry.id] then return true end
     return entry.lowerName ~= nil and names[entry.lowerName] == true
 end
 
 function F.ReadAuraForms(formEntries)
     if Kit.InCombat() then return false end
+    if type(formEntries) ~= "table" or (next(formEntries) == nil and next(F.auraForms) == nil) then return false end
     local byName = api("C_UnitAuras", "GetAuraDataBySpellName")
     local byID = api("C_UnitAuras", "GetPlayerAuraBySpellID")
     if not byName and not byID then return false end
@@ -395,6 +405,17 @@ function F.ReadAuraForms(formEntries)
         end
         if up then found[e.lowerName] = true end
     end
+    local prev = F.auraForms or {}
+    local changed = false
+    for k in pairs(found) do
+        if not prev[k] then changed = true break end
+    end
+    if not changed then
+        for k in pairs(prev) do
+            if not found[k] then changed = true break end
+        end
+    end
+    if not changed then return false end
     F.auraForms = found
     return true
 end

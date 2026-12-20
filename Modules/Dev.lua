@@ -60,7 +60,8 @@ function Dev.Expect()
 end
 
 function Dev.Windows()
-    return { "BayzUIUtilityBarFrame", "BayzUIUtilityBarConfig", "BayzUIUtilityBarDonate", "BayzUIUtilityBarMemoEditor" }
+    return { "BayzUIUtilityBarFrame", "BayzUIUtilityBarConfig", "BayzUIUtilityBarDonate",
+        "BayzUIUtilityBarMemoEditor", "BayzUIUtilityBarHiddenManager" }
 end
 
 function Dev.Slash() return { "BAYZUIUTILITYBAR" } end

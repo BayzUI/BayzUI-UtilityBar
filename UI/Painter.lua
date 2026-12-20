@@ -145,6 +145,9 @@ local function paintCooldown(b, e, st, dataReady, t)
 end
 
 local function showCount(b, st, text, low)
+    if b.count and not b.count.__bzOutlined and ns.Skeleton and ns.Skeleton.ApplyOutline then
+        ns.Skeleton.ApplyOutline(b.count)
+    end
     if st.countText ~= text or st.countLow ~= low then
         st.countText, st.countLow = text, low
         if low then b.count:SetTextColor(1, 0.32, 0.32) else b.count:SetTextColor(1, 1, 1) end
@@ -213,61 +216,115 @@ end
 
 local ctx = {}
 
-function P.PaintButton(b, t)
+function P.PaintButton(b, t, mask)
     local e = b.entry
     if not e then return end
     local db = ns.db or {}
     local st = F.State(e.key)
     st.button = b
-    local dataReady = F.ItemDataReady(e)
+    local full = (mask == nil) or mask.all
+    local doCount = full or mask.counts
+    local doCooldown = full or mask.cooldown
+    local doUsable = full or mask.usable
+    local doForms = full or mask.forms
 
-    local icon, quality
-    if e.type == "item" then
-        local info, state = Kit.Items.Get(e.id)
-        if e.inventorySlot then
-            local ok, tex = pcall(_G.GetInventoryItemTexture, "player", e.inventorySlot)
-            icon = ok and (Kit.Num(tex) or Kit.Str(tex)) or nil
-            local okQ, q = pcall(_G.GetInventoryItemQuality, "player", e.inventorySlot)
-            quality = okQ and Kit.Num(q) or nil
+    if b.favMark then
+        local fav = e.isFavorite == true
+        if st.favMark ~= fav then
+            b.favMark:SetShown(fav)
+            if b.favBg then b.favBg:SetShown(fav) end
+            st.favMark = fav
         end
-        icon = icon or (info and info.icon) or e.icon
-        if not icon and e.id then
-            local byId = C_Item and C_Item.GetItemIconByID
-            if type(byId) == "function" then
-                local okI, ic = pcall(byId, e.id)
-                if okI then icon = Kit.Num(ic) or Kit.Str(ic) end
+    end
+
+    local dataReady
+    if full or doCount or doCooldown or doUsable then
+        dataReady = F.ItemDataReady(e)
+    end
+
+    local quality
+    if full then
+        local icon
+        if e.type == "item" then
+            local info, state = Kit.Items.Get(e.id)
+            if e.inventorySlot then
+                local ok, tex = pcall(_G.GetInventoryItemTexture, "player", e.inventorySlot)
+                icon = ok and (Kit.Num(tex) or Kit.Str(tex)) or nil
+                local okQ, q = pcall(_G.GetInventoryItemQuality, "player", e.inventorySlot)
+                quality = okQ and Kit.Num(q) or nil
             end
-            if not icon then
-                local inst = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
-                if type(inst) == "function" then
-                    local okI, _, _, _, _, ic = pcall(inst, e.id)
+            icon = icon or (info and info.icon) or e.icon
+            if not icon and e.id then
+                local byId = C_Item and C_Item.GetItemIconByID
+                if type(byId) == "function" then
+                    local okI, ic = pcall(byId, e.id)
                     if okI then icon = Kit.Num(ic) or Kit.Str(ic) end
                 end
+                if not icon then
+                    local inst = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+                    if type(inst) == "function" then
+                        local okI, _, _, _, _, ic = pcall(inst, e.id)
+                        if okI then icon = Kit.Num(ic) or Kit.Str(ic) end
+                    end
+                end
             end
+            icon = icon or 134400
+            quality = quality or (info and info.quality)
+            st.quality = quality or 0
+            st.loading = state == "loading" or nil
+            if state == "loading" then Kit.Items.OnReady(e.id, b, P.ItemArrived) end
+        else
+            icon = e.icon
+            st.quality = 0
         end
-        icon = icon or 134400
-        quality = quality or (info and info.quality)
-        st.loading = state == "loading" or nil
-        if state == "loading" then Kit.Items.OnReady(e.id, b, P.ItemArrived) end
+        if icon and st.icon ~= icon then
+            b.icon:SetTexture(icon)
+            st.icon = icon
+        end
     else
-        icon = e.icon
-    end
-    if icon and st.icon ~= icon then
-        b.icon:SetTexture(icon)
-        st.icon = icon
+        quality = st.quality or 0
     end
 
-    local usable, noResource = F.IsEntryUsable(e)
-    local empty, shownN, byReagents = paintCount(b, e, st, db, usable)
-    if not st.borderLow and st.borderQ ~= (quality or 0) then
+    local usable, noResource
+    if doUsable then
+        usable, noResource = F.IsEntryUsable(e)
+    else
+        usable, noResource = st.gameUsable, st.noResource == true
+    end
+
+    local empty, shownN, byReagents
+    if doCount or (doUsable and e.type == "spell" and st.byReagents) then
+        empty, shownN, byReagents = paintCount(b, e, st, db, usable)
+    else
+        empty, shownN, byReagents = st.empty == true, st.shownN, st.byReagents == true
+    end
+
+    if (full or doCount) and not st.borderLow and st.borderQ ~= (quality or 0) then
         b.border:SetVertexColor(P.BorderColor(quality))
         st.borderQ = quality or 0
     end
 
-    local onCD, _, gcdOnly = paintCooldown(b, e, st, dataReady, t)
+    local onCD, gcdOnly
+    if doCooldown then
+        local _
+        onCD, _, gcdOnly = paintCooldown(b, e, st, dataReady, t)
+    else
+        onCD, gcdOnly = st.onCD == true, st.lastGCD == true
+    end
 
-    local shown, held = F.ShownUsable(e, st, usable, noResource, ctx.casting, t, dataReady)
-    local active = F.IsActiveForm(e, ctx.formIDs, ctx.formNames)
+    local shown, held
+    if doUsable then
+        shown, held = F.ShownUsable(e, st, usable, noResource, ctx.casting, t, dataReady)
+    else
+        shown, held = st.usable, st.held
+    end
+
+    local active
+    if doForms then
+        active = F.IsActiveForm(e, ctx.formIDs, ctx.formNames)
+    else
+        active = st.active == true
+    end
 
     local shortage = noResource
     if e.type == "spell" then shortage = st.resourceShort == true end
@@ -288,14 +345,14 @@ function P.PaintButton(b, t)
         st.dim, st.dimResource = dim, shortage
     end
     st.noResource = noResource
-    if st.active ~= active then
+    if doForms and st.active ~= active then
         for _, edge in ipairs(b.activeEdges) do edge:SetShown(active) end
         st.active = active
     end
     if not held and (st.cdKept or st.usesKept) then held = "data" end
     st.held = held
     st.usable, st.gameUsable, st.onCD, st.empty, st.shownN, st.byReagents = shown, usable, onCD, empty, shownN, byReagents
-    if held then
+    if held and (doUsable or doCooldown or doCount) then
 
         local at = F.HoldEndsAt(st, held, t)
         if not at or at <= t then at = t + 1 end
@@ -323,20 +380,41 @@ end
 function P.Run()
     P.passes = P.passes + 1
     local t = now()
-    ctx.casting = F.PlayerCasting(t)
-    ctx.formIDs, ctx.formNames = F.ActiveForms()
-    local all = flags.all or flags.cooldown or flags.usable or flags.counts or flags.forms
+    local f = flags
     flags = {}
     local only = marked
     marked = {}
-    for _, b in ipairs(ns.buttons) do
-        if b.entry and b:IsShown() and (all or only[b]) then P.PaintButton(b, t) end
+    local hasOnly = next(only) ~= nil
+    local doAll = f.all and true or false
+    local anyFlag = doAll or f.cooldown or f.usable or f.counts or f.forms
+    local formsOnly = (not doAll) and f.forms and not (f.cooldown or f.usable or f.counts)
+    if doAll or f.usable or hasOnly then
+        ctx.casting = F.PlayerCasting(t)
     end
-    for _, b in ipairs(ns.memoButtons) do
-        if b.entry and b:IsShown() and (all or only[b]) then P.PaintMemo(b) end
+    if doAll or f.forms or hasOnly then
+        ctx.formIDs, ctx.formNames = F.ActiveForms()
+    end
+    if anyFlag or hasOnly then
+        for _, b in ipairs(ns.buttons) do
+            local e = b.entry
+            if e and b:IsShown() then
+                if only[b] or doAll then
+                    P.PaintButton(b, t, nil)
+                elseif anyFlag then
+                    if not formsOnly or e.category == "forms" or e.origCategory == "forms" then
+                        P.PaintButton(b, t, f)
+                    end
+                end
+            end
+        end
+    end
+    if doAll or hasOnly then
+        for _, b in ipairs(ns.memoButtons) do
+            if b.entry and b:IsShown() and (doAll or only[b]) then P.PaintMemo(b) end
+        end
+        P.HeaderCounts()
     end
     cooldownEvent = false
-    if next(only) ~= nil or all then P.HeaderCounts() end
 end
 
 function P.SetupButton(b)
@@ -394,8 +472,14 @@ function P.Decor()
             hover and 0.95 or (0.85 * op)
         )
         if ts.accent then ts.accent:SetAlpha(0.95 * op) end
+        if ts.leftAccent then ts.leftAccent:SetAlpha(0.95 * op) end
+    end
+    if ns.Bar and ns.Bar.title and not ns.Bar.title.__bzOutlined and S.ApplyOutline then
+        S.ApplyOutline(ns.Bar.title)
     end
     for cat, h in pairs(S.headers) do
+        if h.label and not h.label.__bzOutlined and S.ApplyOutline then S.ApplyOutline(h.label) end
+        if h.grip and not h.grip.__bzOutlined and S.ApplyOutline then S.ApplyOutline(h.grip) end
         local dragging = ns.draggingCategory == cat
         if dragging then
             h.bg:SetColorTexture(0.24, 0.19, 0.32, 0.98)

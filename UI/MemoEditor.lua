@@ -6,9 +6,25 @@ local type, pcall, math, ipairs = type, pcall, math, ipairs
 local E = {}
 ns.MemoEditor = E
 
-local W, H = 380, 330
+local W, H = 420, 366
 
 local TITLE_MAX_W = W - (12 + 24 + 6) - (10 + 22 + 8)
+
+local SHARE_MODES = { "AUTO", "PARTY", "GUILD", "SAY" }
+E.shareMode = "AUTO"
+
+local function chanLabel(chan)
+    if chan == "RAID" then return ns:L("chanRaid") end
+    if chan == "PARTY" then return ns:L("chanParty") end
+    if chan == "GUILD" then return ns:L("chanGuild") end
+    if chan == "SAY" then return ns:L("chanSay") end
+    return ns:L("chanAuto")
+end
+
+local function activeShareChannel()
+    local pref = E.shareMode ~= "AUTO" and E.shareMode or nil
+    return M.ResolveShareChannel(pref)
+end
 
 local function makeFrame(kind, name, parent, template)
     local pad = ns.GamePad
@@ -16,31 +32,40 @@ local function makeFrame(kind, name, parent, template)
     return CreateFrame(kind, name, parent, template)
 end
 
-local function flatButton(parent, w, h, text)
+local function flatButton(parent, w, h, text, tone)
     local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
     b:SetSize(w, h)
     ns.UIKit:ApplyBackdrop(b)
     b:SetBackdropColor(0.114, 0.157, 0.192, 0.96)
     b:SetBackdropBorderColor(0.204, 0.298, 0.357, 1)
-    if ns.Skin then ns.Skin.Button(b) end
     b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     b.label:SetPoint("CENTER")
     b.label:SetText(text or "")
     b.label:SetTextColor(0.929, 0.957, 0.969)
-    b:SetScript("OnEnter", function(s)
+    if ns.Skin then ns.Skin.Button(b, tone) end
+    b:HookScript("OnEnter", function(s)
         s:SetBackdropColor(0.16, 0.21, 0.26, 1)
         s:SetBackdropBorderColor(0.788, 0.643, 0.937, 1)
     end)
-    b:SetScript("OnLeave", function(s)
+    b:HookScript("OnLeave", function(s)
         s:SetBackdropColor(0.114, 0.157, 0.192, 0.96)
         s:SetBackdropBorderColor(0.204, 0.298, 0.357, 1)
     end)
     return b
 end
 
-local function setStatus(key)
+local function setStatus(key, isGood, customText)
     if not E.status then return end
-    E.status:SetText(key and ns:L(key) or "")
+    if isGood then
+        E.status:SetTextColor(0.34, 0.85, 0.59)
+    else
+        E.status:SetTextColor(0.906, 0.486, 0.439)
+    end
+    if customText ~= nil then
+        E.status:SetText(customText)
+    else
+        E.status:SetText(key and ns:L(key) or "")
+    end
 end
 
 local function copyText()
@@ -48,24 +73,68 @@ local function copyText()
 end
 
 local function buildCopyPanel(parent)
-    local panel = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    local panel = CreateFrame("Frame", "BayzUIUtilityBarMemoCopy", parent, "BackdropTemplate")
     panel:SetAllPoints(parent)
     panel:SetFrameLevel(parent:GetFrameLevel() + 10)
     panel:EnableMouse(true)
+    panel:SetClampedToScreen(true)
     ns.UIKit:ApplyBackdrop(panel)
     panel:SetBackdropColor(0.071, 0.094, 0.122, 1)
     panel:SetBackdropBorderColor(0.788, 0.643, 0.937, 1)
-    if ns.Skin then ns.Skin.Window(panel) end
+    local lookPanel = rawget(_G, "BayzUILook")
+    if type(lookPanel) == "table" and type(lookPanel.Panel) == "function" then
+        pcall(lookPanel.Panel, panel, "window")
+    elseif ns.Skin then
+        ns.Skin.Window(panel)
+    end
+    if type(lookPanel) == "table" and type(lookPanel.WindowRim) == "function" then
+        pcall(lookPanel.WindowRim, panel, { 0.788, 0.643, 0.937 })
+    end
     panel:Hide()
 
-    local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hint:SetPoint("TOPLEFT", 14, -14)
-    hint:SetPoint("TOPRIGHT", -14, -14)
+    local copyTop = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+    copyTop:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -1)
+    copyTop:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -1)
+    copyTop:SetHeight(40)
+    copyTop:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+    copyTop:SetBackdropColor(0.114, 0.157, 0.192, 0.98)
+    local copyAccent = copyTop:CreateTexture(nil, "ARTWORK")
+    copyAccent:SetColorTexture(0.788, 0.643, 0.937, 1)
+    copyAccent:SetPoint("BOTTOMLEFT", copyTop, "BOTTOMLEFT", 0, 0)
+    copyAccent:SetPoint("BOTTOMRIGHT", copyTop, "BOTTOMRIGHT", 0, 0)
+    copyAccent:SetHeight(2)
+    if ns.Skin then ns.Skin.Header(copyTop, copyAccent) end
+    panel.header = copyTop
+
+    local hint = copyTop:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hint:SetPoint("LEFT", copyTop, "LEFT", 14, 0)
+    hint:SetPoint("RIGHT", copyTop, "RIGHT", -40, 0)
     hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(true)
+    hint:SetTextColor(0.929, 0.957, 0.969)
     panel.hint = hint
 
+    local topClose = CreateFrame("Button", nil, copyTop, "BackdropTemplate")
+    topClose:SetSize(22, 22)
+    topClose:SetPoint("RIGHT", copyTop, "RIGHT", -10, 0)
+    ns.UIKit:ApplyBackdrop(topClose)
+    topClose:SetBackdropColor(0.114, 0.157, 0.192, 0.96)
+    topClose:SetBackdropBorderColor(0.204, 0.298, 0.357, 1)
+    topClose.label = topClose:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    topClose.label:SetPoint("CENTER")
+    topClose.label:SetText("X")
+    if ns.Skin then ns.Skin.Button(topClose, "red") end
+    local look = rawget(_G, "BayzUILook")
+    if type(look) == "table" and type(look.ControlIcon) == "function" then
+        pcall(look.ControlIcon, topClose, "close", 14, topClose.label, true)
+    end
+    topClose:HookScript("OnEnter", function(s) s:SetBackdropBorderColor(0.788, 0.643, 0.937, 1) end)
+    topClose:HookScript("OnLeave", function(s) s:SetBackdropBorderColor(0.204, 0.298, 0.357, 1) end)
+    topClose:SetScript("OnClick", function() panel:Hide() end)
+    panel.topClose = topClose
+
     local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 14, -52)
+    scroll:SetPoint("TOPLEFT", 14, -50)
     scroll:SetPoint("BOTTOMRIGHT", -32, 48)
     panel.scroll = scroll
 
@@ -99,7 +168,31 @@ local function buildCopyPanel(parent)
             self:HighlightText()
         end
     end)
-    panel:SetScript("OnHide", function()
+    panel:SetScript("OnKeyDown", function(self, key)
+        local inCombat = Kit.InCombat()
+        if key == "ESCAPE" then
+            if self.SetPropagateKeyboardInput and not inCombat then
+                pcall(self.SetPropagateKeyboardInput, self, false)
+            end
+            self:Hide()
+        elseif self.SetPropagateKeyboardInput and not inCombat then
+            pcall(self.SetPropagateKeyboardInput, self, true)
+        end
+    end)
+    local copyCombat = CreateFrame("Frame")
+    copyCombat:SetScript("OnEvent", function()
+        if panel:IsShown() then panel:EnableKeyboard(false) end
+    end)
+    panel:SetScript("OnShow", function(self)
+        if not Kit.InCombat() then
+            self:EnableKeyboard(true)
+            if self.SetPropagateKeyboardInput then pcall(self.SetPropagateKeyboardInput, self, true) end
+        end
+        pcall(copyCombat.RegisterEvent, copyCombat, "PLAYER_REGEN_DISABLED")
+    end)
+    panel:SetScript("OnHide", function(self)
+        self:EnableKeyboard(false)
+        pcall(copyCombat.UnregisterEvent, copyCombat, "PLAYER_REGEN_DISABLED")
         panel.snapshot = nil
         edit:ClearFocus()
         edit:SetText("")
@@ -142,7 +235,15 @@ local function build()
     ns.UIKit:ApplyBackdrop(f, 1, 1)
     f:SetBackdropColor(0.071, 0.094, 0.122, 0.97)
     f:SetBackdropBorderColor(0.204, 0.298, 0.357, 1)
-    if ns.Skin then ns.Skin.Window(f) end
+    local lookWin = rawget(_G, "BayzUILook")
+    if type(lookWin) == "table" and type(lookWin.Panel) == "function" then
+        pcall(lookWin.Panel, f, "window")
+    elseif ns.Skin then
+        ns.Skin.Window(f)
+    end
+    if type(lookWin) == "table" and type(lookWin.WindowRim) == "function" then
+        pcall(lookWin.WindowRim, f, { 0.788, 0.643, 0.937 })
+    end
     f:Hide()
     E.frame = f
     if UISpecialFrames then table.insert(UISpecialFrames, "BayzUIUtilityBarMemoEditor") end
@@ -193,16 +294,176 @@ local function build()
     ns.UIKit:ApplyBackdrop(close)
     close:SetBackdropColor(0.114, 0.157, 0.192, 0.96)
     close:SetBackdropBorderColor(0.204, 0.298, 0.357, 1)
+    close.label = close:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    close.label:SetPoint("CENTER")
+    close.label:SetText("X")
     if ns.Skin then ns.Skin.Button(close, "red") end
-    local cx = close:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    cx:SetPoint("CENTER")
-    cx:SetText("X")
-    close:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(0.788, 0.643, 0.937, 1) end)
-    close:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(0.204, 0.298, 0.357, 1) end)
+    local look = rawget(_G, "BayzUILook")
+    if type(look) == "table" and type(look.ControlIcon) == "function" then
+        pcall(look.ControlIcon, close, "close", 14, close.label, true)
+    end
+    close:HookScript("OnEnter", function(s) s:SetBackdropBorderColor(0.788, 0.643, 0.937, 1) end)
+    close:HookScript("OnLeave", function(s) s:SetBackdropBorderColor(0.204, 0.298, 0.357, 1) end)
     close:SetScript("OnClick", function() f:Hide() end)
 
+    local searchWrap = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    searchWrap:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -50)
+    searchWrap:SetPoint("TOPRIGHT", f, "TOPRIGHT", -122, -50)
+    searchWrap:SetHeight(24)
+    ns.UIKit:ApplyBackdrop(searchWrap)
+    searchWrap:SetBackdropColor(0.047, 0.067, 0.086, 0.96)
+    searchWrap:SetBackdropBorderColor(0.204, 0.298, 0.357, 1)
+    if ns.Skin then ns.Skin.Input(searchWrap) end
+    local searchEdit = CreateFrame("EditBox", nil, searchWrap)
+    searchEdit:SetAutoFocus(false)
+    searchEdit:SetFontObject(GameFontHighlightSmall)
+    searchEdit:SetTextColor(0.929, 0.957, 0.969)
+    searchEdit:SetPoint("TOPLEFT", 6, -2)
+    searchEdit:SetPoint("BOTTOMRIGHT", -6, 2)
+    local searchPh = searchEdit:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    searchPh:SetPoint("LEFT", 2, 0)
+    E.searchWrap, E.searchEdit, E.searchPh = searchWrap, searchEdit, searchPh
+
+    local listBtn = flatButton(f, 76, 24, "", "steel")
+    listBtn:SetPoint("LEFT", searchWrap, "RIGHT", 6, 0)
+    E.listBtn = listBtn
+
+    local addMemoBtn = flatButton(f, 24, 24, "+", "blue")
+    addMemoBtn:SetPoint("LEFT", listBtn, "RIGHT", 4, 0)
+    addMemoBtn:SetScript("OnClick", function() E.NewMemo() end)
+    E.addMemoBtn = addMemoBtn
+
+    local listPanel = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    listPanel:SetPoint("TOPLEFT", searchWrap, "BOTTOMLEFT", 0, -2)
+    listPanel:SetPoint("TOPRIGHT", addMemoBtn, "BOTTOMRIGHT", 0, -2)
+    listPanel:SetHeight(168)
+    listPanel:SetFrameLevel(f:GetFrameLevel() + 14)
+    listPanel:EnableMouse(true)
+    ns.UIKit:ApplyBackdrop(listPanel)
+    listPanel:SetBackdropColor(0.071, 0.094, 0.122, 0.98)
+    listPanel:SetBackdropBorderColor(0.788, 0.643, 0.937, 0.95)
+    if ns.Skin then ns.Skin.Card(listPanel) end
+    listPanel:Hide()
+    local listWatch = CreateFrame("Frame")
+    listWatch:SetScript("OnEvent", function()
+        if not listPanel:IsShown() then return end
+        if listPanel:IsMouseOver() or listBtn:IsMouseOver() or searchWrap:IsMouseOver() or searchEdit:IsMouseOver() then
+            return
+        end
+        listPanel:Hide()
+    end)
+    listPanel:SetScript("OnShow", function()
+        pcall(listWatch.RegisterEvent, listWatch, "GLOBAL_MOUSE_DOWN")
+    end)
+    listPanel:SetScript("OnHide", function()
+        pcall(listWatch.UnregisterEvent, listWatch, "GLOBAL_MOUSE_DOWN")
+    end)
+    local listScroll = CreateFrame("ScrollFrame", nil, listPanel, "UIPanelScrollFrameTemplate")
+    listScroll:SetPoint("TOPLEFT", 6, -6)
+    listScroll:SetPoint("BOTTOMRIGHT", -26, 6)
+    local listContent = CreateFrame("Frame", nil, listScroll)
+    listContent:SetSize(W - 56, 10)
+    listScroll:SetScrollChild(listContent)
+    local listEmpty = listPanel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    listEmpty:SetPoint("CENTER")
+    listEmpty:Hide()
+    E.listPanel, E.listScroll, E.listContent, E.listEmpty, E.listRows = listPanel, listScroll, listContent, listEmpty, {}
+
+    function E.RefreshMemoList()
+        if not E.listPanel then return end
+        local q = E.searchEdit and E.searchEdit:GetText() or ""
+        local matches = M.Search(q)
+        local rowH = 26
+        local width = math.max(180, (E.listScroll:GetWidth() or (W - 56)))
+        E.listContent:SetWidth(width)
+        local used = 0
+        for i, m in ipairs(matches) do
+            used = i
+            local row = E.listRows[i]
+            if not row then
+                row = CreateFrame("Button", nil, E.listContent, "BackdropTemplate")
+                row:SetHeight(rowH - 2)
+                ns.UIKit:ApplyBackdrop(row)
+                row.icon = row:CreateTexture(nil, "ARTWORK")
+                row.icon:SetSize(16, 16)
+                row.icon:SetPoint("LEFT", 4, 0)
+                row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.title:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+                row.title:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+                row.title:SetJustifyH("LEFT")
+                row.title:SetWordWrap(false)
+                row:SetScript("OnEnter", function(s)
+                    s:SetBackdropColor(0.18, 0.22, 0.28, 1)
+                    s:SetBackdropBorderColor(0.788, 0.643, 0.937, 0.9)
+                end)
+                row:SetScript("OnLeave", function(s)
+                    local sel = s.memoId == E.memoId
+                    s:SetBackdropColor(sel and 0.16 or 0.09, sel and 0.14 or 0.12, sel and 0.23 or 0.15, 0.95)
+                    s:SetBackdropBorderColor(sel and 0.788 or 0.204, sel and 0.643 or 0.298, sel and 0.937 or 0.357, 0.7)
+                end)
+                row:SetScript("OnClick", function(s)
+                    E.listPanel:Hide()
+                    if s.memoId then E.Open(s.memoId, false) end
+                end)
+                E.listRows[i] = row
+            end
+            row.memoId = m.id
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", E.listContent, "TOPLEFT", 0, -(i - 1) * rowH)
+            row:SetPoint("TOPRIGHT", E.listContent, "TOPRIGHT", 0, -(i - 1) * rowH)
+            row.icon:SetTexture(M.Icon(m))
+            local preview = M.ShareLine(m)
+            local label = M.Name(m.id)
+            if preview ~= "" and preview ~= label then
+                label = label .. "  |cff8A9BA8- " .. (Kit.Cut(preview, 40, "...") or preview) .. "|r"
+            end
+            row.title:SetText(label)
+            local sel = m.id == E.memoId
+            row:SetBackdropColor(sel and 0.16 or 0.09, sel and 0.14 or 0.12, sel and 0.23 or 0.15, 0.95)
+            row:SetBackdropBorderColor(sel and 0.788 or 0.204, sel and 0.643 or 0.298, sel and 0.937 or 0.357, 0.7)
+            row:Show()
+        end
+        for i = used + 1, #E.listRows do E.listRows[i]:Hide() end
+        E.listContent:SetHeight(math.max(used * rowH, 1))
+        E.listEmpty:SetText(ns:L("memoNoMatch"))
+        E.listEmpty:SetShown(used == 0)
+    end
+
+    searchEdit:SetScript("OnTextChanged", function(self, userInput)
+        local txt = self:GetText() or ""
+        searchPh:SetShown(txt == "" and not self:HasFocus())
+        if userInput then
+            E.RefreshMemoList()
+            if txt:find("%S") then
+                listPanel:Show()
+            elseif listPanel:IsShown() then
+                E.RefreshMemoList()
+            end
+        end
+    end)
+    searchEdit:SetScript("OnEditFocusGained", function(self)
+        searchPh:Hide()
+    end)
+    searchEdit:SetScript("OnEditFocusLost", function(self)
+        searchPh:SetShown((self:GetText() or "") == "")
+    end)
+    searchEdit:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+        listPanel:Hide()
+    end)
+    listBtn:SetScript("OnClick", function()
+        if listPanel:IsShown() then
+            listPanel:Hide()
+        else
+            E.RefreshMemoList()
+            listPanel:Show()
+        end
+    end)
+
     local box = CreateFrame("Frame", nil, f, "BackdropTemplate")
-    box:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -54)
+    box:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -80)
     box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 74)
     ns.UIKit:ApplyBackdrop(box)
     box:SetBackdropColor(0.047, 0.067, 0.086, 0.96)
@@ -272,15 +533,46 @@ local function build()
     status:SetPoint("BOTTOM", f, "BOTTOM", 0, 44)
     status:SetTextColor(0.906, 0.486, 0.439)
     E.status = status
-    local del = flatButton(f, 104, 26, "")
+    local del = flatButton(f, 84, 26, "", "red")
     del:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 12)
     del:SetScript("OnClick", function() E.AskDelete() end)
+    if ns.Skin then ns.Skin.Button(del, "red") end
     E.deleteBtn = del
-    local copy = flatButton(f, 104, 26, "")
-    copy:SetPoint("BOTTOM", 0, 12)
+    local share = flatButton(f, 108, 26, "", "blue")
+    share:SetPoint("LEFT", del, "RIGHT", 8, 0)
+    share:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    share:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then
+            local idx = 1
+            for i, m in ipairs(SHARE_MODES) do
+                if m == E.shareMode then idx = i break end
+            end
+            E.shareMode = SHARE_MODES[(idx % #SHARE_MODES) + 1]
+            E.UpdateTexts()
+            if GameTooltip and GameTooltip:IsOwned(share) then
+                GameTooltip:SetText(string.format(ns:L("memoShareTip"), chanLabel(activeShareChannel())), 0.929, 0.957, 0.969, 1, true)
+                GameTooltip:Show()
+            end
+            return
+        end
+        E.ShareCurrent()
+    end)
+    share:HookScript("OnEnter", function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(string.format(ns:L("memoShareTip"), chanLabel(activeShareChannel())), 0.929, 0.957, 0.969, 1, true)
+            GameTooltip:Show()
+        end
+    end)
+    share:HookScript("OnLeave", function(self)
+        if GameTooltip and (not GameTooltip.IsOwned or GameTooltip:IsOwned(self)) then GameTooltip:Hide() end
+    end)
+    E.shareBtn = share
+    local copy = flatButton(f, 96, 26, "")
+    copy:SetPoint("LEFT", share, "RIGHT", 8, 0)
     copy:SetScript("OnClick", E.ShowCopy)
     E.copyBtn = copy
-    local done = flatButton(f, 104, 26, "")
+    local done = flatButton(f, 84, 26, "")
     done:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 12)
     done:SetScript("OnClick", function() f:Hide() end)
     E.closeBtn = done
@@ -292,7 +584,9 @@ local function build()
     end)
     edit:SetScript("OnTextChanged", function(self, userInput)
         E.FitHeight()
-        copy:SetEnabled(copyText():find("%S") ~= nil)
+        local hasText = copyText():find("%S") ~= nil
+        copy:SetEnabled(hasText)
+        share:SetEnabled(hasText)
         if E.loading or not E.memoId then return end
         if userInput then E.typedAt = M.Stamp() end
         M.Set(E.memoId, self:GetText() or "")
@@ -502,6 +796,11 @@ local function build()
     f:SetScript("OnHide", function()
         E.pendingMouse, E.mousePress = nil, nil
         if E.copyPanel then E.copyPanel:Hide() end
+        if E.listPanel then E.listPanel:Hide() end
+        if E.searchEdit then
+            E.searchEdit:SetText("")
+            E.searchEdit:ClearFocus()
+        end
         edit:ClearFocus()
         title:ClearFocus()
         setStatus(nil)
@@ -519,16 +818,48 @@ local function build()
 end
 E.Build = build
 
+function E.ShareCurrent()
+    if not E.memoId then return false end
+    local pref = E.shareMode ~= "AUTO" and E.shareMode or nil
+    local ok, chanOrErr = M.ShareToChat(E.memoId, pref)
+    if ok then
+        setStatus(nil, true, string.format(ns:L("memoShared"), chanLabel(chanOrErr)))
+        return true
+    end
+    if chanOrErr == "combat" then
+        setStatus("combatBlocked", false)
+    elseif chanOrErr == "empty" then
+        setStatus("memoShareEmpty", false)
+    end
+    return false
+end
+
 function E.UpdateTexts()
     if not E.frame then return end
     E.UpdateTitle()
     E.placeholder:SetText(ns:L("memoPlaceholder"))
+    if E.searchPh then
+        E.searchPh:SetText(ns:L("memoSearch"))
+        E.searchPh:SetShown((E.searchEdit:GetText() or "") == "" and not E.searchEdit:HasFocus())
+    end
+    if E.listBtn then
+        E.listBtn.label:SetText(string.format(ns:L("memoList"), #M.List()))
+        ns.UIKit:FitFontString(E.listBtn.label, 68, 1)
+    end
     E.hint:SetText(ns:L("memoHint"))
     ns.UIKit:FitFontString(E.hint, W - 28, 2)
     E.deleteBtn.label:SetText(ns:L("memoDelete"))
+    local hasText = copyText():find("%S") ~= nil
+    if E.shareBtn then
+        local cLabel = E.shareMode == "AUTO" and chanLabel(activeShareChannel()) or chanLabel(E.shareMode)
+        E.shareBtn.label:SetText(string.format(ns:L("memoShare"), cLabel))
+        ns.UIKit:FitFontString(E.shareBtn.label, 98, 1)
+        E.shareBtn:SetEnabled(hasText)
+    end
     E.copyBtn.label:SetText(ns:L("memoCopy"))
-    E.copyBtn:SetEnabled(copyText():find("%S") ~= nil)
+    E.copyBtn:SetEnabled(hasText)
     E.closeBtn.label:SetText(ns:L("memoClose"))
+    if E.listPanel and E.listPanel:IsShown() then E.RefreshMemoList() end
     E.FitHeight()
 end
 

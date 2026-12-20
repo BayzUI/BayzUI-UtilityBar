@@ -55,14 +55,13 @@ local function targetAlpha()
     if not db then return 1 end
     local a = 1
     if db.fade and not (ns.hoverUIActive or ns.draggingTitle or mouseWatch
-        or (ns.ConfigFrame and ns.ConfigFrame:IsShown())) then
-        if not (Kit.InCombat() and frame:IsShown()) then a = 0 end
+        or (ns.ConfigFrame and ns.ConfigFrame:IsShown()) or Kit.InCombat()) then
+        a = 0
     end
     return a
 end
 B.TargetAlpha = targetAlpha
 
-local hiddenRect
 local function rectNow()
     local ok, l, b, w, h = pcall(frame.GetRect, frame)
     l, b, w, h = Kit.Num(l), Kit.Num(b), Kit.Num(w), Kit.Num(h)
@@ -71,7 +70,7 @@ local function rectNow()
 end
 
 function B.CursorInBar()
-    local r = hiddenRect or rectNow()
+    local r = rectNow()
     if not r then return false end
     local ok, x, y = pcall(GetCursorPosition)
     x, y = ok and Kit.Num(x), ok and Kit.Num(y)
@@ -83,46 +82,26 @@ function B.CursorInBar()
     return x >= r[1] and x <= r[1] + r[3] and y >= r[2] and y <= r[2] + r[4]
 end
 
-local sensorOn = false
-local function sensorTick()
-    local db = ns.db
-    if not (ns.fadeHidden and db and db.fade and db.visible) then
-        sensorOn = false
-        return
-    end
-    if not Kit.InCombat() and B.CursorInBar() then
-        sensorOn = false
-        mouseWatch = true
-        B.FadeShow()
-        return
-    end
-    C_Timer.After(0.1, sensorTick)
-end
-function B.StartSensor()
-    if sensorOn or not (C_Timer and type(C_Timer.After) == "function") then return end
-    sensorOn = true
-    C_Timer.After(0.1, sensorTick)
-end
-function B.SensorOn() return sensorOn end
+function B.StartSensor() end
+function B.SensorOn() return false end
+function B.FadeHidden() return ns.fadeHidden and true or false end
 
 function B.FadeHide()
     if Kit.InCombat() or ns.fadeHidden then return false end
-    hiddenRect = rectNow()
     ns.fadeHidden = true
     if ns.hoverUIActive then ns:ShowHoverUI(false) end
     frame:SetAlpha(0)
-    frame:Hide()
-    B.StartSensor()
     return true
 end
 
-function B.FadeShow()
-    if not ns.fadeHidden then return true end
-    if Kit.InCombat() then return false end
+function B.FadeShow(immediate)
+    local wasHidden = ns.fadeHidden and true or false
     ns.fadeHidden = false
-    hiddenRect = nil
-    if ns.db and ns.db.visible then frame:Show() end
-    B.Wake()
+    if immediate or Kit.InCombat() then
+        frame:SetAlpha(1)
+    elseif wasHidden then
+        B.Wake()
+    end
     return true
 end
 
@@ -149,7 +128,10 @@ driver:SetScript("OnUpdate", function(self, elapsed)
         if not overBar() then mouseWatch = false end
     end
 
-    local target, cur = targetAlpha(), frame:GetAlpha()
+    local target, cur = targetAlpha(), frame:GetAlpha() or 1
+    if target > 0 and ns.fadeHidden then
+        B.FadeShow(Kit.InCombat())
+    end
     if math.abs(cur - target) > 0.005 then
         busy = true
         local stepA = elapsed * 5
@@ -161,17 +143,18 @@ driver:SetScript("OnUpdate", function(self, elapsed)
 end)
 
 function B.MouseCame()
-    if ns.db and ns.db.fade and not mouseWatch then
+    if ns.db and ns.db.fade then
         mouseWatch = true
+        if ns.fadeHidden then B.FadeShow(false) end
         B.Wake()
     end
 end
 
 function B.UpdateFade()
     local db = ns.db
-    local wantShown = db and (not db.fade or (ns.ConfigFrame and ns.ConfigFrame:IsShown()))
+    local wantShown = db and (not db.fade or (ns.ConfigFrame and ns.ConfigFrame:IsShown()) or Kit.InCombat())
     if ns.fadeHidden and wantShown then
-        Kit.AfterCombat("BayzUI-UtilityBar.fadeShow", B.FadeShow)
+        B.FadeShow(Kit.InCombat())
     end
     if P and P.Decor then P.Decor() end
     B.Wake()
@@ -375,6 +358,23 @@ function B.SetupActionButton(b)
         hideLeave(self)
         if not self.hideBtn:IsMouseOver() then self.hideBtn:Hide() end
     end)
+    b:HookScript("PostClick", function(self, button)
+        if button ~= "RightButton" then return end
+        if type(IsControlKeyDown) ~= "function" or not IsControlKeyDown() then return end
+        local e = self.entry
+        if not (e and e.hideKey) then return end
+        local t = now()
+        if self._lastPinAt and (t - self._lastPinAt) < 0.15 then return end
+        self._lastPinAt = t
+        if Kit.InCombat() then
+            ns.Print(ns:L("combatBlocked"))
+            return
+        end
+        local on = ns.Catalog and ns.Catalog.ToggleFavorite and ns.Catalog.ToggleFavorite(e.hideKey)
+        if on ~= nil then
+            ns.Print(string.format(ns:L(on and "favoriteAdded" or "favoriteRemoved"), e.name or e.hideKey))
+        end
+    end)
 end
 
 function B.SetupMemoButton(b)
@@ -401,12 +401,23 @@ local dragBadge = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
 dragBadge:SetSize(140, 22)
 dragBadge:SetFrameStrata("TOOLTIP")
 dragBadge:Hide()
-ns.UIKit:ApplyBackdrop(dragBadge)
-dragBadge:SetBackdropColor(0.14, 0.11, 0.20, 0.96)
-dragBadge:SetBackdropBorderColor(0.788, 0.643, 0.937, 1)
+do
+    local look = rawget(_G, "BayzUILook")
+    if type(look) == "table" and type(look.Panel) == "function" then
+        dragBadge.panel = look.Panel(dragBadge, "card")
+    else
+        ns.UIKit:ApplyBackdrop(dragBadge)
+        dragBadge:SetBackdropColor(0.14, 0.11, 0.20, 0.96)
+        dragBadge:SetBackdropBorderColor(0.788, 0.643, 0.937, 1)
+    end
+    if type(look) == "table" and type(look.WindowRim) == "function" then
+        dragBadge.rim = look.WindowRim(dragBadge, { 0.788, 0.643, 0.937 })
+    end
+end
 dragBadge.text = dragBadge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 dragBadge.text:SetPoint("CENTER", 0, 0)
 dragBadge.text:SetTextColor(0.929, 0.957, 0.969)
+if S.ApplyOutline then S.ApplyOutline(dragBadge.text) end
 B.dragBadge = dragBadge
 
 local DRAG_CLICK_GUARD = 0.3
@@ -519,13 +530,41 @@ titleAccent:SetPoint("BOTTOMLEFT", titleStrip, "BOTTOMLEFT", 1, 0)
 titleAccent:SetPoint("BOTTOMRIGHT", titleStrip, "BOTTOMRIGHT", -1, 0)
 titleAccent:SetColorTexture(0.788, 0.643, 0.937, 0.95)
 titleStrip.accent = titleAccent
+local titleLeftAccent = titleStrip:CreateTexture(nil, "OVERLAY")
+titleLeftAccent:SetWidth(3)
+titleLeftAccent:SetPoint("TOPLEFT", titleStrip, "TOPLEFT", 1, -1)
+titleLeftAccent:SetPoint("BOTTOMLEFT", titleStrip, "BOTTOMLEFT", 1, 1)
+titleLeftAccent:SetColorTexture(0.788, 0.643, 0.937, 0.95)
+titleStrip.leftAccent = titleLeftAccent
 B.titleStrip = titleStrip
 
 local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("LEFT", titleStrip, "LEFT", 10, 0)
+title:SetJustifyH("LEFT")
+if title.SetWordWrap then title:SetWordWrap(false) end
 title:SetTextColor(0.788, 0.643, 0.937)
 title:SetText(ns.TITLE)
 title:SetDrawLayer("OVERLAY", 2)
+if S.ApplyOutline then S.ApplyOutline(title) end
+B.title = title
+
+local wbBtn
+local function updateTitleBounds(wbShown)
+    local barW = Kit.Num(frame:GetWidth()) or 190
+    local rightPad = ns.hoverUIActive and 82 or 10
+    if wbShown then
+        local wbW = (wbBtn and Kit.Num(wbBtn:GetWidth())) or 58
+        rightPad = (ns.hoverUIActive and 82 or 6) + wbW + 6
+    end
+    local maxW = math.floor(barW - 10 - rightPad)
+    if maxW < 24 then
+        title:Hide()
+    else
+        title:SetWidth(maxW)
+        title:Show()
+    end
+end
+B.UpdateTitleBounds = updateTitleBounds
 
 local function control(name, iconName, xOffset, tipKey, onClick)
     local b = CreateFrame("Button", name, frame, "BackdropTemplate")
@@ -541,6 +580,7 @@ local function control(name, iconName, xOffset, tipKey, onClick)
     icon:SetPoint("BOTTOMRIGHT", -3, 3)
     icon:SetTexture(ns.MEDIA_PATH .. iconName .. ".tga")
     b:SetScript("OnEnter", function(self)
+        B.MouseCame()
         self:SetBackdropColor(0.20, 0.16, 0.27, 0.98)
         self:SetBackdropBorderColor(0.788, 0.643, 0.937, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -561,18 +601,25 @@ end
 function B.SetAllCollapsed(collapsed)
     local db = ns.db
     if not db then return end
+    if not collapsed then db.barCollapsed = false end
     for _, k in ipairs(ns.order) do db.collapsed[k] = collapsed end
+    ns.RequestLayout()
+end
+
+function B.SetBarCollapsed(collapsed)
+    local db = ns.db
+    if not db or Kit.InCombat() then return end
+    db.barCollapsed = collapsed and true or false
+    if B.title then
+        B.title:SetText((db.barCollapsed and ">  " or "") .. ns.TITLE)
+    end
     ns.RequestLayout()
 end
 
 local function toggleFoldAll()
     local db = ns.db
     if not db then return end
-    local allCollapsed = true
-    for _, k in ipairs(ns.order) do
-        if not db.collapsed[k] then allCollapsed = false end
-    end
-    B.SetAllCollapsed(not allCollapsed)
+    B.SetBarCollapsed(not db.barCollapsed)
 end
 
 B.foldBtn = control("BayzUIUtilityBarFoldButton", "fold", -56, "foldTip", toggleFoldAll)
@@ -606,19 +653,27 @@ resizeHandle:SetScript("OnClick", function(_, button)
         ns.RequestLayout()
     end
 end)
+resizeHandle:HookScript("OnEnter", function() B.MouseCame() end)
 resizeHandle:Hide()
 B.resizeHandle = resizeHandle
 
 local function saveSize()
     local db = ns.db
     if not db then return end
-    db.manualWidth = math.floor(frame:GetWidth() + 0.5)
-    db.manualHeight = math.floor(frame:GetHeight() + 0.5)
-    db.columns = math.max(1, math.floor((db.manualWidth - 16) / ((db.size or 36) + 4)))
+    local uiW = (UIParent and UIParent.GetWidth and Kit.Num(UIParent:GetWidth())) or 1280
+    local minW = 190
+    local maxW = math.max(minW, math.floor(uiW - 40))
+    local rawW = math.floor((Kit.Num(frame:GetWidth()) or minW) + 0.5)
+    local rawH = math.floor((Kit.Num(frame:GetHeight()) or 28) + 0.5)
+    db.manualWidth = math.max(minW, math.min(maxW, rawW))
+    db.manualHeight = math.max(28, rawH)
+    db.columns = math.max(1, math.min(16, math.floor((db.manualWidth - 16) / ((db.size or 36) + 4))))
 end
 
 resizeHandle:SetScript("OnDragStart", function()
     if ns.db and not ns.db.locked and not Kit.InCombat() then
+        B.pendingStopMove = false
+        B.pendingSaveSize = false
         B.sizing = true
         if ns.GamePad and ns.GamePad.AnchorTopLeft then ns.GamePad.AnchorTopLeft(frame) end
         frame:StartSizing("BOTTOMRIGHT")
@@ -627,7 +682,13 @@ end)
 resizeHandle:SetScript("OnDragStop", function()
     if not B.sizing then return end
     B.sizing = false
-    if Kit.InCombat() then return end
+    if Kit.InCombat() then
+        B.pendingStopMove = true
+        B.pendingSaveSize = true
+        return
+    end
+    B.pendingStopMove = false
+    B.pendingSaveSize = false
     frame:StopMovingOrSizing()
     saveSize()
     S.SavePosition()
@@ -647,6 +708,8 @@ B.titleHover = titleHover
 titleHover:SetScript("OnDragStart", function(self)
     if not ns.db or Kit.InCombat() then return end
     if ns.db.locked and not IsControlKeyDown() then return end
+    B.pendingStopMove = false
+    B.pendingSaveSize = false
     self.justDragged = true
     ns.draggingTitle = true
     frame:StartMoving()
@@ -655,7 +718,12 @@ end)
 titleHover:SetScript("OnDragStop", function()
     if not ns.draggingTitle then return end
     ns.draggingTitle = false
-    if Kit.InCombat() then return end
+    if Kit.InCombat() then
+        B.pendingStopMove = true
+        return
+    end
+    B.pendingStopMove = false
+    B.pendingSaveSize = false
     frame:StopMovingOrSizing()
     S.SavePosition()
     ns.RequestLayout()
@@ -679,9 +747,10 @@ titleHover:SetScript("OnEnter", function(self)
     if not ns.hoverUIActive then ns:ShowHoverUI(true) end
     GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
     GameTooltip:SetText(ns.TITLE, 0.788, 0.643, 0.937)
-    GameTooltip:AddLine("좌클릭: 전체 접기 / 펼치기  |  우클릭: 설정 열기", 0.929, 0.957, 0.969, true)
+    GameTooltip:AddLine(ns:L("titleClickHelp"), 0.929, 0.957, 0.969, true)
     GameTooltip:AddLine(ns:L("helpMove"), 0.655, 0.725, 0.773, true)
     GameTooltip:AddLine(ns:L("helpReorder"), 0.655, 0.725, 0.773, true)
+    GameTooltip:AddLine(ns:L("helpFavorite"), 0.655, 0.725, 0.773, true)
     GameTooltip:AddLine(ns:L("hideHint"), 0.655, 0.725, 0.773, true)
     GameTooltip:Show()
 end)
@@ -690,6 +759,242 @@ titleHover:SetScript("OnLeave", function()
     GameTooltip:Hide()
 end)
 
+local WB_BUFF_KEYS = {
+    ony = "onyxia", onyxia = "onyxia", onyhead = "onyxia",
+    nef = "nefarian", nefarian = "nefarian", nefhead = "nefarian",
+    rend = "rend", warchief = "rend", wcb = "rend",
+    zg = "zg", hakkar = "zg", zandalar = "zg", heart = "zg",
+}
+local WB_LABEL_KEY = {
+    onyxia = "wbOnyxia",
+    nefarian = "wbNefarian",
+    rend = "wbRend",
+    zg = "wbZG",
+}
+local WB_DEFAULT_CD = {
+    onyxia = 21600,
+    nefarian = 28800,
+    rend = 10800,
+    zg = 0,
+}
+
+local function normalizeBuffKey(raw)
+    local s = Kit.Str(raw)
+    if not s or s == "" then return nil end
+    local lo = s:lower():gsub("[%s_%-]", "")
+    for k, canon in pairs(WB_BUFF_KEYS) do
+        if lo == k or lo:find(k, 1, true) then return canon end
+    end
+    return s
+end
+
+local function formatWBTime(sec)
+    if type(sec) ~= "number" or sec <= 0 then return ns:L("wbReady") end
+    local s = math.floor(sec + 0.5)
+    if s >= 3600 then
+        return string.format("%dh%02dm", math.floor(s / 3600), math.floor((s % 3600) / 60))
+    end
+    if s >= 60 then
+        return string.format("%dm", math.floor(s / 60))
+    end
+    return string.format("%ds", s)
+end
+
+local function wbBuffLabel(buffKey)
+    local lk = WB_LABEL_KEY[buffKey]
+    if lk then return ns:L(lk) end
+    return tostring(buffKey or "?")
+end
+
+function B.ReadWorldBuffTimers()
+    local share = rawget(_G, "BayzUI_Share")
+    if type(share) ~= "table" or type(share.GetWorldBuffTimers) ~= "function" then return {} end
+    local ok, raw = pcall(share.GetWorldBuffTimers)
+    if not ok or type(raw) ~= "table" or Kit.IsSecret(raw) then return {} end
+    local nowEpoch = (type(time) == "function" and Kit.Num(time())) or 0
+    local out = {}
+    local function pushEntry(buffRaw, layerRaw, rec)
+        local buff = normalizeBuffKey(buffRaw)
+        if not buff then return end
+        local layer = Kit.Num(layerRaw) or 1
+        local rem
+        if type(rec) == "number" then
+            rem = (rec > 1000000000 and nowEpoch > 0) and (rec - nowEpoch) or rec
+        elseif type(rec) == "table" and not Kit.IsSecret(rec) then
+            local direct = Kit.Num(rec.remaining or rec.rem)
+            local untilAt = Kit.Num(rec.readyAt or rec.expiresAt or rec.endsAt or rec.resetAt)
+            local droppedAt = Kit.Num(rec.droppedAt or rec.t)
+            if direct ~= nil then
+                rem = direct
+            elseif untilAt ~= nil and nowEpoch > 0 then
+                rem = untilAt - nowEpoch
+            elseif droppedAt ~= nil and nowEpoch > 0 then
+                local cd = Kit.Num(rec.cooldown or rec.duration) or WB_DEFAULT_CD[buff] or 0
+                rem = (droppedAt + cd) - nowEpoch
+            end
+        end
+        if rem == nil or rem < -600 then return end
+        if rem < 0 then rem = 0 end
+        out[#out + 1] = { buff = buff, layer = layer, remaining = rem }
+    end
+    local src = (type(raw.timers) == "table" and raw.timers) or (type(raw.layers) == "table" and raw.layers) or raw
+    if src[1] ~= nil and type(src[1]) == "table" and (src[1].buff or src[1].kind or src[1].key or src[1].id or src[1].name) then
+        for _, entry in ipairs(src) do
+            if type(entry) == "table" and not Kit.IsSecret(entry) then
+                pushEntry(entry.buff or entry.kind or entry.key or entry.id or entry.name, entry.layer or 1, entry)
+            end
+        end
+    else
+        for k1, v1 in pairs(src) do
+            if type(v1) == "table" and not Kit.IsSecret(v1) then
+                local layerNum = Kit.Num(k1)
+                if layerNum then
+                    for buffKey, rec in pairs(v1) do
+                        pushEntry(buffKey, layerNum, rec)
+                    end
+                elseif v1.buff or v1.remaining or v1.readyAt or v1.expiresAt or v1.droppedAt then
+                    pushEntry(v1.buff or k1, v1.layer or 1, v1)
+                else
+                    for layerKey, rec in pairs(v1) do
+                        pushEntry(k1, layerKey, rec)
+                    end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.remaining ~= b.remaining then return a.remaining < b.remaining end
+        if a.layer ~= b.layer then return a.layer < b.layer end
+        return a.buff < b.buff
+    end)
+    return out
+end
+
+wbBtn = CreateFrame("Button", "BayzUIUtilityBarWorldBuffButton", frame, "BackdropTemplate")
+wbBtn:SetHeight(20)
+wbBtn:SetWidth(58)
+wbBtn:SetFrameLevel(frame:GetFrameLevel() + 12)
+ns.UIKit:ApplyBackdrop(wbBtn)
+wbBtn:SetBackdropColor(0.114, 0.157, 0.192, 0.94)
+wbBtn:SetBackdropBorderColor(0.204, 0.298, 0.357, 0.95)
+wbBtn.icon = wbBtn:CreateTexture(nil, "ARTWORK")
+wbBtn.icon:SetSize(14, 14)
+wbBtn.icon:SetPoint("LEFT", 4, 0)
+wbBtn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+wbBtn.icon:SetTexture(134153)
+wbBtn.label = wbBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+wbBtn.label:SetPoint("LEFT", wbBtn.icon, "RIGHT", 3, 0)
+wbBtn.label:SetPoint("RIGHT", wbBtn, "RIGHT", -4, 0)
+wbBtn.label:SetJustifyH("LEFT")
+wbBtn.label:SetWordWrap(false)
+wbBtn.label:SetTextColor(0.95, 0.76, 0.33)
+wbBtn:Hide()
+B.wbBtn = wbBtn
+
+local function showWorldBuffTooltip(self)
+    local timers = B.ReadWorldBuffTimers()
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(ns:L("wbTitle"), 0.95, 0.76, 0.33)
+    if #timers == 0 then
+        GameTooltip:AddLine(ns:L("wbNoTimers"), 0.655, 0.725, 0.773, true)
+    else
+        local byLayer, layerOrder = {}, {}
+        for _, t in ipairs(timers) do
+            if not byLayer[t.layer] then
+                byLayer[t.layer] = {}
+                layerOrder[#layerOrder + 1] = t.layer
+            end
+            byLayer[t.layer][#byLayer[t.layer] + 1] = t
+        end
+        table.sort(layerOrder)
+        for _, layer in ipairs(layerOrder) do
+            GameTooltip:AddLine(string.format(ns:L("wbLayer"), layer), 0.788, 0.643, 0.937)
+            for _, t in ipairs(byLayer[layer]) do
+                local ready = t.remaining <= 0
+                GameTooltip:AddDoubleLine(
+                    "  " .. wbBuffLabel(t.buff),
+                    formatWBTime(t.remaining),
+                    0.929, 0.957, 0.969,
+                    ready and 0.34 or 0.95, ready and 0.85 or 0.76, ready and 0.59 or 0.33
+                )
+            end
+        end
+    end
+    GameTooltip:AddLine(ns:L("wbTipClick"), 0.655, 0.725, 0.773, true)
+    tagLine()
+    GameTooltip:Show()
+    refit()
+end
+
+wbBtn:SetScript("OnEnter", function(self)
+    B.MouseCame()
+    self:SetBackdropColor(0.20, 0.16, 0.27, 0.98)
+    self:SetBackdropBorderColor(0.95, 0.76, 0.33, 1)
+    showWorldBuffTooltip(self)
+end)
+wbBtn:SetScript("OnLeave", function(self)
+    self:SetBackdropColor(0.114, 0.157, 0.192, 0.94)
+    self:SetBackdropBorderColor(0.204, 0.298, 0.357, 0.95)
+    GameTooltip:Hide()
+end)
+wbBtn:SetScript("OnClick", function(self)
+    B.UpdateWorldBuffIndicator()
+    if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and not Kit.InCombat() then
+        local timers = B.ReadWorldBuffTimers()
+        if #timers > 0 then
+            local parts = {}
+            for i = 1, math.min(4, #timers) do
+                local t = timers[i]
+                parts[#parts + 1] = string.format("L%d %s %s", t.layer, wbBuffLabel(t.buff), formatWBTime(t.remaining))
+            end
+            local msg = "[BayzUI] " .. ns:L("wbTitle") .. ": " .. table.concat(parts, " · ")
+            local chan = ns.Memo and ns.Memo.DefaultShareChannel and ns.Memo.DefaultShareChannel() or nil
+            if chan and chan ~= "SAY" and type(_G.SendChatMessage) == "function" then
+                pcall(_G.SendChatMessage, msg, chan)
+            else
+                ns.Print(msg)
+            end
+        end
+        return
+    end
+    showWorldBuffTooltip(self)
+end)
+
+local wbTicker
+function B.UpdateWorldBuffIndicator()
+    local db = ns.db
+    local enabled = db and db.worldBuffTimer == true
+    if not enabled then
+        wbBtn:Hide()
+        if wbTicker then wbTicker:Cancel(); wbTicker = nil end
+        updateTitleBounds(false)
+        return
+    end
+    if not wbTicker and C_Timer and type(C_Timer.NewTicker) == "function" then
+        wbTicker = C_Timer.NewTicker(15, function()
+            if ns.db and ns.db.worldBuffTimer and frame:IsVisible() then
+                B.UpdateWorldBuffIndicator()
+            end
+        end)
+    end
+    local timers = B.ReadWorldBuffTimers()
+    local text
+    if timers[1] then
+        text = formatWBTime(timers[1].remaining)
+        wbBtn.label:SetTextColor(timers[1].remaining <= 0 and 0.34 or 0.95, timers[1].remaining <= 0 and 0.85 or 0.76, timers[1].remaining <= 0 and 0.59 or 0.33)
+    else
+        text = ns:L("wbShortLabel")
+        wbBtn.label:SetTextColor(0.655, 0.725, 0.773)
+    end
+    wbBtn.label:SetText(text)
+    local textW = Kit.Num(wbBtn.label:GetStringWidth()) or 24
+    wbBtn:SetWidth(math.max(46, math.min(82, math.ceil(textW + 26))))
+    wbBtn:ClearAllPoints()
+    wbBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", ns.hoverUIActive and -82 or -6, -4)
+    wbBtn:Show()
+    updateTitleBounds(true)
+end
+
 function B.DecorControls()
     local db = ns.db
     if not db then return end
@@ -697,9 +1002,13 @@ function B.DecorControls()
     B.foldBtn:SetShown(show)
     B.gearBtn:SetShown(show)
     B.lockBtn:SetShown(show)
-    resizeHandle:SetShown(not db.locked)
+    resizeHandle:SetShown((not db.locked) and (not db.barCollapsed))
+    if B.title then
+        B.title:SetText((db.barCollapsed and ">  " or "") .. ns.TITLE)
+    end
     titleHover:SetBackdropBorderColor(0.788, 0.643, 0.937, 0)
     B.lockBtn.icon:SetTexture(ns.MEDIA_PATH .. (db.locked and "lock" or "unlock") .. ".tga")
+    B.UpdateWorldBuffIndicator()
 end
 
 function ns:ShowHoverUI(show)
@@ -719,14 +1028,32 @@ function B.CombatStarts()
     if ns.draggingCategory then B.EndCategoryDrag() end
 
     local db = ns.db
-    if db and db.fade and db.visible then B.FadeShow() end
+    if db and db.fade and db.visible then B.FadeShow(true) end
     if frame:IsShown() then frame:SetAlpha(1) end
     if not (ns.draggingTitle or B.sizing) then return end
     local wasSizing = B.sizing
     ns.draggingTitle, B.sizing = false, false
+    if not Kit.InCombat() then
+        B.pendingStopMove = false
+        B.pendingSaveSize = false
+        frame:StopMovingOrSizing()
+    else
+        B.pendingStopMove = true
+        if wasSizing then B.pendingSaveSize = true end
+    end
+    if wasSizing then saveSize() end
+    S.SavePosition()
+end
+
+function B.FinishPendingStopMove()
+    if not B.pendingStopMove or Kit.InCombat() then return end
+    local wasSizing = B.pendingSaveSize
+    B.pendingStopMove = false
+    B.pendingSaveSize = false
     frame:StopMovingOrSizing()
     if wasSizing then saveSize() end
     S.SavePosition()
+    ns.RequestLayout()
 end
 
 function ns.RequestLayout()
@@ -753,6 +1080,7 @@ end)
 on("PLAYER_LOGIN", function() B.Login() end)
 on("PLAYER_REGEN_DISABLED", function() B.CombatStarts() end)
 on("PLAYER_REGEN_ENABLED", function()
+    B.FinishPendingStopMove()
     B.Wake()
     usable()
 end)
@@ -812,6 +1140,12 @@ function B.Login()
     F.ReadAuraForms(ns.Catalog.AuraFormEntries())
     P.Decor()
     B.UpdateFade()
+    local share = rawget(_G, "BayzUI_Share")
+    if type(share) == "table" and type(share.RegisterCallback) == "function" then
+        pcall(share.RegisterCallback, "BayzUI-UtilityBar-WB", function()
+            if ns.db and ns.db.worldBuffTimer then B.UpdateWorldBuffIndicator() end
+        end)
+    end
     if ns.RegisterBlizzardOptions then ns:RegisterBlizzardOptions() end
     if ns.MemoEditor and ns.MemoEditor.Login then ns.MemoEditor.Login() end
     if ns.Dev and ns.Dev.Login then ns.Dev.Login() end

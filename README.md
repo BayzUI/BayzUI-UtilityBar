@@ -3,7 +3,7 @@
 ## CurseForge
 
 - **Project ID / 프로젝트 ID:** `1741884`
-- **Project page / 프로젝트 페이지:** [BayzUI-UtilityBar](https://www.curseforge.com/wow/addons/easyutilitybar)
+- **Project page / 프로젝트 페이지:** [BayzUI-UtilityBar](https://www.curseforge.com/wow/addons/bayzui-utility-bar)
 
 **[한국어](#한국어) · [English](#english)**
 
