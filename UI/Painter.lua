@@ -353,7 +353,7 @@ function P.PaintButton(b, t, mask)
     end
     if not held and (st.cdKept or st.usesKept) then held = "data" end
     st.held = held
-    st.usable, st.gameUsable, st.onCD, st.secretCD, st.lastGCD, st.empty, st.shownN, st.byReagents = shown, usable, onCD, secretCD, gcdOnly, empty, shownN, byReagents
+    st.usable, st.gameUsable, st.noResource, st.onCD, st.secretCD, st.lastGCD, st.empty, st.shownN, st.byReagents = shown, usable, noResource == true, onCD, secretCD, gcdOnly, empty, shownN, byReagents
     if held and (doUsable or doCooldown or doCount) then
 
         local at = F.HoldEndsAt(st, held, t)
