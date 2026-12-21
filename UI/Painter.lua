@@ -114,11 +114,14 @@ local function paintCooldown(b, e, st, dataReady, t)
             st.secretDrawn = true
         end
         cd:Show()
-        st.lastStart, st.lastDuration, st.lastGCD = nil, nil, nil
+        local isGcd = gcd ~= false
+        st.lastStart, st.lastDuration, st.lastGCD = nil, nil, isGcd
+        st.secretCD = true
 
-        return active == true, true, gcd ~= false
+        return active == true, true, isGcd
     end
     st.secretDrawn = nil
+    st.secretCD = false
     start, duration, gcd = F.KeptCooldown(st, start, duration, dataReady, t, gcd)
     local onCD = start > 0 and duration > 0 and (start + duration) > (t + 0.05)
     if onCD then
@@ -133,7 +136,7 @@ local function paintCooldown(b, e, st, dataReady, t)
             st.lastStart, st.lastDuration = start, duration
         end
         cd:Show()
-        st.cdShown, st.lastGCD = true, gcd
+        st.cdShown, st.lastGCD = true, gcd == true
     else
         if st.cdShown or st.lastStart then
             if cd.Clear then pcall(cd.Clear, cd) end
@@ -304,12 +307,11 @@ function P.PaintButton(b, t, mask)
         st.borderQ = quality or 0
     end
 
-    local onCD, gcdOnly
+    local onCD, secretCD, gcdOnly
     if doCooldown then
-        local _
-        onCD, _, gcdOnly = paintCooldown(b, e, st, dataReady, t)
+        onCD, secretCD, gcdOnly = paintCooldown(b, e, st, dataReady, t)
     else
-        onCD, gcdOnly = st.onCD == true, st.lastGCD == true
+        onCD, secretCD, gcdOnly = st.onCD == true, st.secretCD == true, st.lastGCD == true
     end
 
     local shown, held
@@ -328,7 +330,7 @@ function P.PaintButton(b, t, mask)
 
     local shortage = noResource
     if e.type == "spell" then shortage = st.resourceShort == true end
-    local spellCooldown = e.type == "spell" and onCD and not gcdOnly and not shortage
+    local spellCooldown = e.type == "spell" and onCD and not secretCD and not gcdOnly and not shortage
     local dim = (shown == false and not spellCooldown and not active) or empty
     if st.dim ~= dim or st.dimResource ~= shortage then
         b.shade:SetAlpha(shortage and 0.75 or 0.52)
@@ -351,7 +353,7 @@ function P.PaintButton(b, t, mask)
     end
     if not held and (st.cdKept or st.usesKept) then held = "data" end
     st.held = held
-    st.usable, st.gameUsable, st.onCD, st.empty, st.shownN, st.byReagents = shown, usable, onCD, empty, shownN, byReagents
+    st.usable, st.gameUsable, st.onCD, st.secretCD, st.lastGCD, st.empty, st.shownN, st.byReagents = shown, usable, onCD, secretCD, gcdOnly, empty, shownN, byReagents
     if held and (doUsable or doCooldown or doCount) then
 
         local at = F.HoldEndsAt(st, held, t)

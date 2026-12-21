@@ -1142,7 +1142,8 @@ function B.Login()
     B.UpdateFade()
     local share = rawget(_G, "BayzUI_Share")
     if type(share) == "table" and type(share.RegisterCallback) == "function" then
-        pcall(share.RegisterCallback, "BayzUI-UtilityBar-WB", function()
+        pcall(share.RegisterCallback, "BayzUI-UtilityBar-WB", function(kinds)
+            if type(kinds) == "table" and not (kinds.worldBuff or kinds.W) then return end
             if ns.db and ns.db.worldBuffTimer then B.UpdateWorldBuffIndicator() end
         end)
     end
