@@ -438,3 +438,122 @@ function F.NoteFormCast(spellID, formEntries)
     F.auraForms = { [hit.lowerName] = true }
     return true
 end
+
+F.campStates = {}
+
+local function auraPointsAllZero(points)
+    if type(points) ~= "table" or #points == 0 then return false end
+    local anyNum = false
+    for i = 1, #points do
+        local v = Kit.Num(points[i])
+        if v ~= nil then
+            anyNum = true
+            if v ~= 0 then return false end
+        end
+    end
+    return anyNum
+end
+
+local function readPlayerHelpfulAuras()
+    local out = {}
+    local byIdx = api("C_UnitAuras", "GetAuraDataByIndex")
+    if byIdx then
+        for i = 1, 64 do
+            local ok, aura = pcall(byIdx, "player", i, "HELPFUL")
+            if not ok or Kit.IsSecret(aura) or type(aura) ~= "table" then
+                if not ok or aura == nil then break end
+            else
+                out[#out + 1] = {
+                    spellId = Kit.Num(aura.spellId),
+                    name = Kit.Str(aura.name),
+                    expires = Kit.Num(aura.expirationTime),
+                    zero = auraPointsAllZero(aura.points),
+                }
+            end
+        end
+        return out
+    end
+    local ub = rawget(_G, "UnitBuff")
+    if type(ub) == "function" then
+        for i = 1, 64 do
+            local ok, nm, _, _, _, _, exp, _, _, _, sid = pcall(ub, "player", i)
+            if not ok or nm == nil then break end
+            if not Kit.IsSecret(nm) then
+                out[#out + 1] = {
+                    spellId = Kit.Num(sid),
+                    name = Kit.Str(nm),
+                    expires = Kit.Num(exp),
+                    zero = false,
+                }
+            end
+        end
+    end
+    return out
+end
+
+function F.ReadCampBuffs()
+    if Kit.InCombat() then return false end
+    local families = ns.Data and ns.Data.CAMP_BUFF_FAMILIES
+    if type(families) ~= "table" then return false end
+    local auras = readPlayerHelpfulAuras()
+    local nextStates = {}
+    for famKey, meta in pairs(families) do
+        local hasCamp, campZero, campExp, campName = false, false, nil, nil
+        local hasClass, className = false, nil
+        for i = 1, #auras do
+            local a = auras[i]
+            local sid, nm = a.spellId, a.name
+            local low = nm and lower(nm) or nil
+            if (sid and meta.campSpells and meta.campSpells[sid]) then
+                hasCamp, campZero, campExp, campName = true, a.zero, a.expires, nm
+            elseif not hasCamp and low and meta.campNames then
+                for j = 1, #meta.campNames do
+                    if low == lower(meta.campNames[j]) or low:find(lower(meta.campNames[j]), 1, true) then
+                        hasCamp, campZero, campExp, campName = true, a.zero, a.expires, nm
+                        break
+                    end
+                end
+            end
+            if sid and meta.classSpells and meta.classSpells[sid] then
+                hasClass, className = true, nm
+            end
+        end
+        local status
+        if hasCamp then
+            status = (hasClass or campZero) and "suppressed" or "active"
+        elseif hasClass then
+            status = "covered"
+        end
+        if status then
+            nextStates[famKey] = {
+                status = status,
+                family = famKey,
+                campName = campName,
+                className = className,
+                expires = campExp,
+            }
+        end
+    end
+    local prev = F.campStates or {}
+    local changed = false
+    for k, v in pairs(nextStates) do
+        local p = prev[k]
+        if not p or p.status ~= v.status or p.className ~= v.className then changed = true break end
+    end
+    if not changed then
+        for k in pairs(prev) do
+            if not nextStates[k] then changed = true break end
+        end
+    end
+    if not changed then return false end
+    F.campStates = nextStates
+    return true
+end
+
+function F.CampBuffState(entry)
+    if type(entry) ~= "table" or entry.type ~= "item" then return nil end
+    local D = ns.Data
+    local famKey = D and D.CAMP_ITEM_FAMILY and D.CAMP_ITEM_FAMILY[entry.id]
+    if not famKey then return nil end
+    return F.campStates and F.campStates[famKey] or nil, D.CAMP_BUFF_FAMILIES[famKey]
+end

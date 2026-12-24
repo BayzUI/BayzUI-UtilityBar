@@ -1192,4 +1192,60 @@ for lang, entries in pairs(EXTRA_UI) do
     end
 end
 
+local CAMP_BUFF_UI = {
+    koKR = {
+        campBuffActive = "● 야영 버프 활성 중",
+        campBuffPaused = "◐ 야영 버프 대기 중 (0값 · %s 적용 중)",
+        campBuffPausedTip = "상위 직업 버프가 끝나면 야영 버프가 사라지지 않고 자동으로 다시 적용됩니다.",
+        campBuffCovered = "상위 버프(%s) 적용 중 · 야영 버프는 대기 상태로 유지됩니다.",
+    },
+    enUS = {
+        campBuffActive = "● Camp buff active",
+        campBuffPaused = "◐ Camp buff paused (0 value · %s active)",
+        campBuffPausedTip = "Your camp buff is preserved and resumes automatically once the class buff ends.",
+        campBuffCovered = "Stronger buff (%s) active · Camp buff stays dormant until it expires.",
+    },
+    deDE = {
+        campBuffActive = "● Lager-Buff aktiv",
+        campBuffPaused = "◐ Lager-Buff pausiert (Wert 0 · %s aktiv)",
+        campBuffPausedTip = "Der Lager-Buff bleibt erhalten und wird automatisch wieder aktiv, sobald der Klassen-Buff endet.",
+        campBuffCovered = "Stärkerer Buff (%s) aktiv · Lager-Buff wartet bis zum Ablauf.",
+    },
+    frFR = {
+        campBuffActive = "● Amélioration de campement active",
+        campBuffPaused = "◐ Campement en pause (valeur 0 · %s actif)",
+        campBuffPausedTip = "Le buff de campement est conservé et se réactive automatiquement à la fin du buff de classe.",
+        campBuffCovered = "Buff supérieur (%s) actif · Le buff de campement reste en veille.",
+    },
+    esES = {
+        campBuffActive = "● Beneficio de campamento activo",
+        campBuffPaused = "◐ Campamento en pausa (valor 0 · %s activo)",
+        campBuffPausedTip = "El beneficio de campamento se conserva y se reactiva al terminar el beneficio de clase.",
+        campBuffCovered = "Beneficio superior (%s) activo · El de campamento queda en espera.",
+    },
+    ruRU = {
+        campBuffActive = "● Бафф лагеря активен",
+        campBuffPaused = "◐ Бафф лагеря на паузе (0 · действует %s)",
+        campBuffPausedTip = "Бафф лагеря не пропадает и автоматически вернётся после окончания классового баффа.",
+        campBuffCovered = "Действует более сильный бафф (%s) · бафф лагеря сохранится в ожидании.",
+    },
+    zhCN = {
+        campBuffActive = "● 露营增益生效中",
+        campBuffPaused = "◐ 露营增益暂停中（数值0 · %s生效中）",
+        campBuffPausedTip = "露营增益不会被顶掉，上位职业增益结束后将自动恢复。",
+        campBuffCovered = "已有上位增益（%s）· 露营增益将保持待机直至其结束。",
+    },
+    zhTW = {
+        campBuffActive = "● 露營增益生效中",
+        campBuffPaused = "◐ 露營增益暫停中（數值0 · %s生效中）",
+        campBuffPausedTip = "露營增益不會被覆蓋消失，上位職業增益結束後會自動恢復。",
+        campBuffCovered = "已有上位增益（%s）· 露營增益將保持待機直到結束。",
+    },
+}
+for lang, entries in pairs(CAMP_BUFF_UI) do
+    if UI_STRINGS[lang] then
+        for k, v in pairs(entries) do UI_STRINGS[lang][k] = v end
+    end
+end
+
 ns.UI_STRINGS, ns.GROUP_NAMES = UI_STRINGS, GROUP_NAMES

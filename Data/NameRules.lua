@@ -15,7 +15,7 @@ D.FORM_PATTERNS = {
     HUNTER  = { "치타의 상", "매의 상", "원숭이의 상", "야수의 상", "독사의 상", "치타 무리의 상", "야생의 상", "용매의 상",
                 "aspect of" },
     PALADIN = { "기원의 오라", "응보의 오라", "집중의 오라", "성전사의 오라", "저항의 오라", "암흑 저항의 오라", "냉기 저항의 오라",
-                "화염 저항의 오라", "신성의 오라", "헌신의 오라", "devotion aura", "retribution aura", "concentration aura",
+                "화염 저항의 오라", "신성의 오라", "고결의 오라", "헌신의 오라", "devotion aura", "retribution aura", "concentration aura",
                 "crusader aura", "resistance aura", "shadow resistance aura", "frost resistance aura",
                 "fire resistance aura", "sanctity aura" },
     SHAMAN  = { "늑대 정령", "ghost wolf" },
@@ -37,7 +37,7 @@ D.PROFESSION_KEYWORDS = {
 }
 
 D.TRAVEL_SPELLS = {
-    "군마 소환", "천리마 소환", "지옥마 소환", "공포마 소환", "해골마 소환",
+    "군마 소환", "전투마 소환", "천리마 소환", "지옥마 소환", "공포마 소환", "해골마 소환",
     "영혼의 귀환", "달숲으로 순간이동", "달숲 순간이동", "귀환", "천상의 귀환",
     "순간이동:", "순간이동 ", "차원문:", "차원문 ", "포탈 열기", "포탈열기",
     "소환 의식", "전력 질주", "질주", "점멸", "저속 낙하", "공중 부양",

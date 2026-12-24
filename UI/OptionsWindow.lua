@@ -439,46 +439,6 @@ local function ensureWindow()
                                         ns.RequestLayout()
                                     end
                                 end },
-                        },
-                    },
-                    {
-                        column = 2,
-                        text = function() return ns:L("secQuick") end,
-                        rows = {
-                            { kind = "action", key = "quickLock", tone = "green",
-                                text = function()
-                                    local db = ns.db or _G.BayzUI_UtilityBarDB
-                                    return ns:L((db and db.locked) and "unlock" or "lock")
-                                end,
-                                run = function()
-                                    local db = ns.db or _G.BayzUI_UtilityBarDB
-                                    if db and ns.Bar and ns.Bar.SetLocked then ns.Bar.SetLocked(not db.locked) end
-                                end },
-                            { kind = "action", key = "quickVis",
-                                text = function()
-                                    local db = ns.db or _G.BayzUI_UtilityBarDB
-                                    return ns:L((db and db.visible ~= false) and "hide" or "show")
-                                end,
-                                run = function()
-                                    local db = ns.db or _G.BayzUI_UtilityBarDB
-                                    if not db then return end
-                                    db.visible = not (db.visible ~= false)
-                                    ns.RequestLayout()
-                                end },
-                            { kind = "action", key = "quickFold",
-                                text = function() return ns:L("quickFoldToggle") end,
-                                run = function()
-                                    local db = ns.db or _G.BayzUI_UtilityBarDB
-                                    if not (db and ns.Bar and ns.Bar.SetAllCollapsed) then return end
-                                    local allCollapsed = true
-                                    for _, k in ipairs(ns.order or {}) do
-                                        if not (db.collapsed and db.collapsed[k]) then allCollapsed = false break end
-                                    end
-                                    ns.Bar.SetAllCollapsed(not allCollapsed)
-                                end },
-                            { kind = "action", key = "quickRescan",
-                                text = function() return ns:L("refresh") end,
-                                run = function() ns:RefreshToolbar() end },
                             { kind = "action", key = "quickConsumables",
                                 text = function() return ns:L("presetConsumables") end,
                                 tip = function() return ns:L("presetConsumablesTip") end,
@@ -492,11 +452,6 @@ local function ensureWindow()
                                         w:Notice(ns:L("presetConsumablesDone"))
                                     end
                                 end },
-                            { kind = "action", key = "quickHidden",
-                                text = function()
-                                    return ns:L("manageHidden") .. " (" .. tostring(hiddenItemCount(ns.db or _G.BayzUI_UtilityBarDB)) .. ")"
-                                end,
-                                run = function() SettingsDialog.OpenHiddenManager() end },
                         },
                     },
                     {

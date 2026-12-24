@@ -321,11 +321,21 @@ function P.PaintButton(b, t, mask)
         shown, held = st.usable, st.held
     end
 
-    local active
+    local active, edgeKind
     if doForms then
         active = F.IsActiveForm(e, ctx.formIDs, ctx.formNames)
+        if active then
+            edgeKind = "form"
+        elseif e.category == "camping" or e.origCategory == "camping" then
+            local cst = F.CampBuffState(e)
+            if cst and (cst.status == "active" or cst.status == "suppressed") then
+                active = true
+                edgeKind = cst.status == "suppressed" and "campPaused" or "campActive"
+            end
+        end
     else
         active = st.active == true
+        edgeKind = st.edgeKind
     end
 
     local shortage = noResource
@@ -347,9 +357,19 @@ function P.PaintButton(b, t, mask)
         st.dim, st.dimResource = dim, shortage
     end
     st.noResource = noResource
-    if doForms and st.active ~= active then
-        for _, edge in ipairs(b.activeEdges) do edge:SetShown(active) end
+    if doForms and (st.active ~= active or st.edgeKind ~= edgeKind) then
+        local er, eg, eb = 0.95, 0.76, 0.33
+        if edgeKind == "campActive" then
+            er, eg, eb = 0.32, 0.90, 0.52
+        elseif edgeKind == "campPaused" then
+            er, eg, eb = 0.98, 0.68, 0.22
+        end
+        for _, edge in ipairs(b.activeEdges) do
+            if active and edge.SetVertexColor then edge:SetVertexColor(er, eg, eb, 1) end
+            edge:SetShown(active)
+        end
         st.active = active
+        st.edgeKind = edgeKind
     end
     if not held and (st.cdKept or st.usesKept) then held = "data" end
     st.held = held
@@ -403,7 +423,8 @@ function P.Run()
                 if only[b] or doAll then
                     P.PaintButton(b, t, nil)
                 elseif anyFlag then
-                    if not formsOnly or e.category == "forms" or e.origCategory == "forms" then
+                    if not formsOnly or e.category == "forms" or e.origCategory == "forms"
+                        or e.category == "camping" or e.origCategory == "camping" then
                         P.PaintButton(b, t, f)
                     end
                 end

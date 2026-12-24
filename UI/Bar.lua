@@ -249,6 +249,22 @@ function B.ShowEntryTooltip(b, waited)
         elseif GameTooltip.SetItemByID then
             GameTooltip:SetItemByID(entry.id)
         end
+        if entry.category == "camping" or entry.origCategory == "camping" then
+            local cst, meta = F.CampBuffState(entry)
+            if cst then
+                GameTooltip:AddLine(" ")
+                local isKo = (ns.GetActiveLocale and ns:GetActiveLocale() == "koKR") or (GetLocale and GetLocale() == "koKR")
+                local clsLbl = cst.className or (meta and (isKo and meta.classKo or meta.classEn)) or ""
+                if cst.status == "active" then
+                    GameTooltip:AddLine(ns:L("campBuffActive"), 0.35, 0.92, 0.55, true)
+                elseif cst.status == "suppressed" then
+                    GameTooltip:AddLine(string.format(ns:L("campBuffPaused"), clsLbl), 0.98, 0.72, 0.24, true)
+                    GameTooltip:AddLine(ns:L("campBuffPausedTip"), 0.72, 0.80, 0.88, true)
+                elseif cst.status == "covered" then
+                    GameTooltip:AddLine(string.format(ns:L("campBuffCovered"), clsLbl), 0.65, 0.82, 0.98, true)
+                end
+            end
+        end
     elseif GameTooltip.SetSpellByID then
         GameTooltip:SetSpellByID(entry.id)
     end
@@ -1082,6 +1098,11 @@ on("PLAYER_REGEN_DISABLED", function() B.CombatStarts() end)
 on("PLAYER_REGEN_ENABLED", function()
     B.FinishPendingStopMove()
     B.Wake()
+    if ns.ready then
+        local formChanged = F.ReadAuraForms(ns.Catalog.AuraFormEntries())
+        local campChanged = F.ReadCampBuffs()
+        if formChanged or campChanged then P.MarkAll("forms") end
+    end
     P.MarkAll("cooldown")
     usable()
 end)
@@ -1126,7 +1147,11 @@ onPlayer("UNIT_SPELLCAST_SUCCEEDED", function(_, _, _, _, spellID)
     usable()
 end)
 onPlayer("UNIT_AURA", function()
-    if ns.ready and not Kit.InCombat() and F.ReadAuraForms(ns.Catalog.AuraFormEntries()) then P.MarkAll("forms") end
+    if ns.ready and not Kit.InCombat() then
+        local formChanged = F.ReadAuraForms(ns.Catalog.AuraFormEntries())
+        local campChanged = F.ReadCampBuffs()
+        if formChanged or campChanged then P.MarkAll("forms") end
+    end
 end)
 on("CVAR_UPDATE", function(_, _, name)
     if name == "ActionButtonUseKeyDown" or name == "ACTION_BUTTON_USE_KEY_DOWN" then S.ApplyKeyDown() end
@@ -1139,6 +1164,7 @@ function B.Login()
     ns.ready = true
     S.Login()
     F.ReadAuraForms(ns.Catalog.AuraFormEntries())
+    F.ReadCampBuffs()
     P.Decor()
     B.UpdateFade()
     local share = rawget(_G, "BayzUI_Share")

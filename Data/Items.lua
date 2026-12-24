@@ -23,6 +23,79 @@ D.CAMPING_ITEMS = set({
 })
 for id in pairs(D.CAMPING_ITEMS) do D.ITEM_CATEGORY[id] = "camping" end
 
+-- Forever 1.60.1 camping buff families & their overlapping class buffs (12/18 hotfix: camp buff pauses at 0 value while class buff is up, then resumes automatically)
+D.CAMP_BUFF_FAMILIES = {
+    chair = {
+        items = { 279979, 279969, 279938 },
+        campSpells = set({ 1255250, 1307229, 1307243, 1307397 }),
+        campNames = { "캠핑 의자", "camp chair", "현장 안내서", "덫사냥꾼의 작업대" },
+        classSpells = set({ 24907, 17007, 24932 }),
+        classKo = "달빛야수 오라", classEn = "Moonkin / Pack Aura",
+    },
+    lute = {
+        items = { 279976, 279985, 279987 },
+        campSpells = set({ 1255260, 1307234, 1307223, 1307176 }),
+        campNames = { "마력 깃든 류트", "enchanted lute", "비전 수거기", "비전 가열로" },
+        classSpells = set({ 1126, 5232, 6756, 5234, 8907, 9884, 9885, 21849, 21850 }),
+        classKo = "야생의 징표", classEn = "Mark of the Wild",
+    },
+    banner = {
+        items = { 279972, 279973, 279943, 279959 },
+        campSpells = set({ 1255249, 1307239, 1307240, 1307255, 1307393 }),
+        campNames = { "진영 깃발", "faction banner", "물레", "베틀" },
+        classSpells = set({ 14752, 14818, 14819, 27841, 27681 }),
+        classKo = "천상의 정신", classEn = "Divine Spirit",
+    },
+    firstaid = {
+        items = { 279968, 279940, 279951 },
+        campSpells = set({ 1255255, 1307244, 1307396, 1307265 }),
+        campNames = { "응급치료 도구", "first aid kit", "독소 연구대", "역병 의사의 실험실" },
+        classSpells = set({ 1243, 1244, 1245, 2791, 10937, 10938, 21562, 21564 }),
+        classKo = "신의 권능: 인내", classEn = "Power Word: Fortitude",
+    },
+    fishbowl = {
+        items = { 279967, 279965, 279966 },
+        campSpells = set({ 1255254, 1307245, 1307246, 1307247 }),
+        campNames = { "생선 그릇", "fish bowl", "낚시 선반", "낚시 오두막" },
+        classSpells = set({ 20217, 25898 }),
+        classKo = "왕의 축복", classEn = "Blessing of Kings",
+    },
+    candle = {
+        items = { 279962, 279964, 279947 },
+        campSpells = set({ 1255251, 1307251, 1307248, 1307387 }),
+        campNames = { "향기 나는 양초", "scented candle", "온실", "씨앗 교배기" },
+        classSpells = set({ 1459, 1460, 1461, 10156, 10157, 23028 }),
+        classKo = "신비한 지능", classEn = "Arcane Intellect",
+    },
+    lodestone = {
+        items = { 279960, 279948, 279952 },
+        campSpells = set({ 1255256, 1307254, 1307264, 1307386 }),
+        campNames = { "자철석", "lodestone", "바위 정원", "타오르는 주조소" },
+        classSpells = set({ 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 }),
+        classKo = "힘의 축복", classEn = "Blessing of Might",
+    },
+    manawell = {
+        items = { 279956, 279970, 279990 },
+        campSpells = set({ 1255259, 1307259, 1307242, 1307172 }),
+        campNames = { "마나 우물", "mana well", "발효조", "연금술 실험실" },
+        classSpells = set({ 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 }),
+        classKo = "지혜의 축복", classEn = "Blessing of Wisdom",
+    },
+    grindstone = {
+        items = { 279944, 279955, 279988 },
+        campSpells = set({ 1255257, 1307392, 1307261, 1307175 }),
+        campNames = { "연마 바퀴", "grindstone", "대가의 가열로", "모루" },
+        classSpells = set({ 8076, 8162, 8163, 10441, 25362 }),
+        classKo = "대지력 토템", classEn = "Strength of Earth Totem",
+    },
+}
+D.CAMP_ITEM_FAMILY = {}
+for famKey, meta in pairs(D.CAMP_BUFF_FAMILIES) do
+    for _, itemID in ipairs(meta.items) do
+        D.CAMP_ITEM_FAMILY[itemID] = famKey
+    end
+end
+
 D.WEAPON_BUFF_ITEMS = set({
 
     6947, 6949, 6950, 8926, 8927, 8928,
