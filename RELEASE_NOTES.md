@@ -1,9 +1,13 @@
-# v1.0.3
+# v1.0.4
 
 ### 한국어
-- 전투 종료 후 재사용 대기 중인 기술(예: 드루이드 질주)이 흐린 상태로 남던 표시 버그를 수정했습니다.
-- 최근 클릭·사용한 BayzUI 창이 자동으로 최상단에 표시되도록 공용 창 포커스 관리를 추가하고, 설정 창 화면 밖 이동을 허용했습니다.
+- 추가: 야영 버프가 적용 중인지, 상위 버프 때문에 대기 중인지 아이콘과 툴팁으로 보여줍니다.
+- 수정: 전투가 끝난 뒤에도 버튼이 재사용 대기 중처럼 흐리게 남던 문제.
+- 개선: 설정창에서 겹치는 버튼을 정리했습니다.
+- 수정: 한국어 게임에서 성기사의 고결의 오라가 오라로 분류되지 않던 문제.
 
 ### English
-- Fixed an issue where spells on cooldown (such as Druid Dash) could remain dimmed after leaving combat.
-- Added shared BayzUI window focus management so the most recently used window automatically rises to the front, and allowed dragging settings windows past screen edges.
+- Added: icons and tooltips show whether your camp buffs are active or paused under a stronger class buff.
+- Fixed: buttons could stay dimmed as if on cooldown after combat ended.
+- Improved: removed duplicate buttons from the settings window.
+- Fixed: on Korean clients, one paladin aura was not sorted with the other auras.
