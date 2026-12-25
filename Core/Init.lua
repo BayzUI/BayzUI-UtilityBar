@@ -234,9 +234,28 @@ function ns.NormalizeDB(db)
     return db
 end
 
+-- First install only: accounts that already have saved settings keep theirs (db.firstLayout marks the new ones).
+function ns.FirstLayout(db)
+    local uiH = UIParent and UIParent.GetHeight and Kit.Num(UIParent:GetHeight()) or 0
+    local uiW = UIParent and UIParent.GetWidth and Kit.Num(UIParent:GetWidth()) or 0
+    if uiW > 0 and uiW < 1440 then return end       -- too narrow for a bar beside the quest list: the old place stays
+    db.position = { "TOPRIGHT", "TOPRIGHT", -474, 0 }
+    db.manualWidth = 190
+    -- narrow screens: the bar ends above the party frames
+    local share = uiW > 0 and uiW < 2300 and 0.48 or 0.81
+    db.manualHeight = uiH > 300 and math.min(815, math.floor(uiH * share)) or 815
+end
+
 function ns:InitDB()
-    if type(_G.BayzUI_UtilityBarDB) ~= "table" then _G.BayzUI_UtilityBarDB = {} end
+    local first = type(_G.BayzUI_UtilityBarDB) ~= "table"
+    if first then _G.BayzUI_UtilityBarDB = {} end
     local db = _G.BayzUI_UtilityBarDB
+    if first then
+        db.firstLayout = 1
+        db.columns, db.opacity = 4, 0.3
+        db.collapsed = { forms = true, classskill = true }
+        ns.FirstLayout(db)
+    end
 
     for k, v in pairs(ns.DEFAULTS) do
         if db[k] == nil then

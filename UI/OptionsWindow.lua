@@ -642,9 +642,11 @@ local function ensureWindow()
                                     db.visible = true
                                     db.manualWidth = nil
                                     db.manualHeight = nil
+                                    if db.firstLayout then ns.FirstLayout(db) end
                                     if ns.MainFrame then
+                                        local p = db.position or { "CENTER", "CENTER", 0, -180 }
                                         ns.MainFrame:ClearAllPoints()
-                                        ns.MainFrame:SetPoint("CENTER", UIParent, "CENTER", 0, -180)
+                                        ns.MainFrame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
                                     end
                                     ns.RequestLayout()
                                     if w then w:ResetPlace() end
