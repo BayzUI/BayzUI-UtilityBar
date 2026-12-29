@@ -8,15 +8,113 @@ ns.MemoEditor = E
 
 local W, H = 420, 366
 
-local TITLE_MAX_W = W - (12 + 24 + 6) - (10 + 22 + 8)
+-- 단추 네 개와 검색 칸이 겹치지 않는 가장 작은 크기. 너비는 처음 크기보다 줄일 수 없다.
+local MIN_W, MIN_H, MAX_W, MAX_H = W, 280, 1000, 1000
 
-local SHARE_MODES = { "AUTO", "PARTY", "GUILD", "SAY" }
+local function wide()
+    return E.frame and Kit.Num(E.frame:GetWidth()) or W
+end
+
+local function titleMax()
+    return wide() - (12 + 24 + 6) - (10 + 22 + 8)
+end
+
+local function maxSize()
+    local w = UIParent and Kit.Num(UIParent:GetWidth()) or 0
+    local h = UIParent and Kit.Num(UIParent:GetHeight()) or 0
+    return math.max(MIN_W, w > 0 and math.min(MAX_W, w - 40) or MAX_W),
+        math.max(MIN_H, h > 0 and math.min(MAX_H, h - 40) or MAX_H)
+end
+
+local function savedSize()
+    local store = ns.db and ns.db.memos
+    local size = type(store) == "table" and type(store.size) == "table" and store.size or {}
+    local maxW, maxH = maxSize()
+    return math.max(MIN_W, math.min(maxW, Kit.Num(size.w) or W)), math.max(MIN_H, math.min(maxH, Kit.Num(size.h) or H))
+end
+
+-- 창 너비가 바뀌면 글 너비도 바뀌어 줄이 다시 나뉜다.
+function E.Resized()
+    local inner = wide() - 46
+    if not E.edit or E.innerW == inner and E.innerH == E.frame:GetHeight() then return end
+    E.innerW, E.innerH = inner, E.frame:GetHeight()
+    E.edit:SetWidth(inner)
+    E.rowMeasure:SetWidth(inner)
+    E.hint:SetWidth(wide() - 28)
+    local copy = E.copyPanel
+    if copy then
+        copy.edit:SetWidth(inner)
+        copy.measure:SetWidth(inner)
+        copy.edit:SetHeight(math.max(copy.scroll:GetHeight() or 0, (Kit.Num(copy.measure:GetStringHeight()) or 0) + 8, 40))
+    end
+    E.HidePicker()
+    E.UpdateTitle()
+    E.FitHeight()
+    if E.listPanel and E.listPanel:IsShown() then E.RefreshMemoList() end
+end
+
+local function addGrip(f)
+    f.__bzHasResizeGrip = true
+    f:SetResizable(true)
+    local grip = CreateFrame("Button", nil, f)
+    grip:SetFrameLevel(f:GetFrameLevel() + 28)
+    grip:EnableMouse(true)
+    grip:RegisterForClicks("RightButtonUp")
+    local pad = ns.GamePad
+    if pad and type(pad.StyleResizeGrip) == "function" then
+        pad.StyleResizeGrip(grip, f, -2, 2)
+    else
+        grip:SetSize(12, 12)
+        grip:SetPoint("BOTTOMRIGHT", -2, 2)
+        grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    end
+    local function stop()
+        if not grip.sizing then return end
+        grip.sizing = nil
+        f:StopMovingOrSizing()
+        E.Resized()
+        local store = ns.db and ns.db.memos
+        if type(store) == "table" then
+            store.size = { w = math.floor(f:GetWidth() + 0.5), h = math.floor(f:GetHeight() + 0.5) }
+        end
+        if E.edit:HasFocus() then E.MoveCaret(Kit.Num(E.edit:GetCursorPosition()) or 0) end
+    end
+    grip:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" then return end
+        local maxW, maxH = maxSize()
+        if f.SetResizeBounds then f:SetResizeBounds(MIN_W, MIN_H, maxW, maxH) end
+        if pad and type(pad.AnchorTopLeft) == "function" then pcall(pad.AnchorTopLeft, f) end
+        grip.sizing = true
+        f:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function(_, button) if button == "LeftButton" then stop() end end)
+    grip:HookScript("OnHide", stop)
+    grip:SetScript("OnClick", function(_, button)
+        if button ~= "RightButton" then return end
+        if pad and type(pad.AnchorTopLeft) == "function" then pcall(pad.AnchorTopLeft, f) end
+        f:SetSize(W, H)
+        local store = ns.db and ns.db.memos
+        if type(store) == "table" then store.size = nil end
+        E.Resized()
+    end)
+    grip:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        GameTooltip:SetText(ns:L("memoSizeTip"), 0.929, 0.957, 0.969, 1, true)
+        GameTooltip:Show()
+    end)
+    grip:HookScript("OnLeave", function(self)
+        if not GameTooltip.IsOwned or GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    E.grip = grip
+    f:SetScript("OnSizeChanged", function() E.Resized() end)
+end
+
+local SHARE_MODES = { "AUTO", "PARTY", "SAY" }
 E.shareMode = "AUTO"
 
 local function chanLabel(chan)
     if chan == "RAID" then return ns:L("chanRaid") end
     if chan == "PARTY" then return ns:L("chanParty") end
-    if chan == "GUILD" then return ns:L("chanGuild") end
     if chan == "SAY" then return ns:L("chanSay") end
     return ns:L("chanAuto")
 end
@@ -68,8 +166,66 @@ local function setStatus(key, isGood, customText)
     end
 end
 
+-- 저장되는 메모 글. 쓰고 있지 않을 때 상자에는 아이템 이름이 링크로 바뀐 글이 보이고, 원래 글은 E.source에 있다.
+function E.Text()
+    return E.source or (E.edit and E.edit:GetText()) or ""
+end
+
+local function putText(text, limit)
+    local edit, loading = E.edit, E.loading
+    E.loading = true
+    if edit.SetMaxBytes then edit:SetMaxBytes(math.max(limit, M.MAX_BYTES)) end
+    edit:SetText(text)
+    E.loading = loading
+end
+
+-- 글을 바꿔 넣으면 커서가 움직인다. 그 한 번은 화면이 따라가지 않게 한다.
+local function holdView()
+    local mark = {}
+    E.hold = mark
+    C_Timer.After(0, function() if E.hold == mark then E.hold = nil end end)
+end
+
+function E.Dress()
+    local edit = E.edit
+    if not edit or E.source or not E.memoId or edit:HasFocus() then return end
+    local text = edit:GetText() or ""
+    local ok, shown = pcall(M.Dress, text)
+    if not ok or type(shown) ~= "string" or shown == text then return end
+    E.source = text
+    putText(shown, #shown + 16)
+end
+
+function E.Undress()
+    local text = E.source
+    if not text then return end
+    holdView()
+    putText(text, M.MAX_BYTES)
+    E.source = nil
+    pcall(E.edit.SetCursorPosition, E.edit, math.min(Kit.Num(E.cursor) or #text, #text))
+end
+
+-- 이름만 링크로 보이던 것은 채팅으로 보낼 때 게임이 주는 진짜 링크로 바꾼다.
+local function chatLink(link)
+    if link:find("|h[", 1, true) then return link end
+    local kind, id = link:match("|H(%a+):(%d+)")
+    id = tonumber(id)
+    if not id then return link end
+    local ok, _, real = false, nil, nil
+    if kind == "spell" then
+        local fn = C_Spell and C_Spell.GetSpellLink
+        if type(fn) == "function" then ok, real = pcall(fn, id) end
+    else
+        local fn = (C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
+        if type(fn) == "function" then ok, _, real = pcall(fn, id) end
+    end
+    real = ok and Kit.Str(real) or nil
+    if real and real:find("|h[", 1, true) then return real end
+    return nil
+end
+
 local function copyText()
-    return M.Plain(E.edit:GetText())
+    return M.Plain(E.Text())
 end
 
 local function buildCopyPanel(parent)
@@ -142,14 +298,14 @@ local function buildCopyPanel(parent)
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
     edit:SetFontObject(ChatFontNormal)
-    edit:SetWidth(W - 46)
+    edit:SetWidth(wide() - 46)
     if edit.SetMaxBytes then edit:SetMaxBytes(M.MAX_BYTES) end
     scroll:SetScrollChild(edit)
     panel.edit = edit
 
     local measure = panel:CreateFontString(nil, "BACKGROUND", "ChatFontNormal")
     measure:SetPoint("TOPLEFT")
-    measure:SetWidth(W - 46)
+    measure:SetWidth(wide() - 46)
     measure:SetWordWrap(true)
     measure:SetAlpha(0)
     panel.measure = measure
@@ -179,6 +335,8 @@ local function buildCopyPanel(parent)
             pcall(self.SetPropagateKeyboardInput, self, true)
         end
     end)
+    -- OnKeyDown을 달면 게임이 키보드 입력을 켠다. 전투 중 처음 열면 아래 OnShow가 손대지 않아 모든 키를 삼킨다.
+    panel:EnableKeyboard(false)
     local copyCombat = CreateFrame("Frame")
     copyCombat:SetScript("OnEvent", function()
         if panel:IsShown() then panel:EnableKeyboard(false) end
@@ -225,7 +383,7 @@ end
 local function build()
     if E.frame then return E.frame end
     local f = makeFrame("Frame", "BayzUIUtilityBarMemoEditor", UIParent, "BackdropTemplate")
-    f:SetSize(W, H)
+    f:SetSize(savedSize())
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
     f:SetFrameStrata("DIALOG")
     f:SetToplevel(true)
@@ -277,7 +435,7 @@ local function build()
     title:SetHeight(26)
     title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
     title:SetTextInsets(2, 2, 0, 0)
-    title:SetWidth(TITLE_MAX_W)
+    title:SetWidth(titleMax())
     if title.SetMaxBytes then title:SetMaxBytes(M.TITLE_BYTES + 1) end
     local titleLine = title:CreateTexture(nil, "ARTWORK")
     titleLine:SetColorTexture(0.788, 0.643, 0.937, 0.6)
@@ -362,7 +520,7 @@ local function build()
     listScroll:SetPoint("TOPLEFT", 6, -6)
     listScroll:SetPoint("BOTTOMRIGHT", -26, 6)
     local listContent = CreateFrame("Frame", nil, listScroll)
-    listContent:SetSize(W - 56, 10)
+    listContent:SetSize(wide() - 56, 10)
     listScroll:SetScrollChild(listContent)
     local listEmpty = listPanel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     listEmpty:SetPoint("CENTER")
@@ -374,7 +532,7 @@ local function build()
         local q = E.searchEdit and E.searchEdit:GetText() or ""
         local matches = M.Search(q)
         local rowH = 26
-        local width = math.max(180, (E.listScroll:GetWidth() or (W - 56)))
+        local width = math.max(180, (E.listScroll:GetWidth() or (wide() - 56)))
         E.listContent:SetWidth(width)
         local used = 0
         for i, m in ipairs(matches) do
@@ -486,7 +644,7 @@ local function build()
     edit:SetAutoFocus(false)
     edit:SetFontObject(ChatFontNormal)
     edit:SetTextColor(0.929, 0.957, 0.969)
-    edit:SetWidth(W - 46)
+    edit:SetWidth(wide() - 46)
     edit:SetHeight(200)
     if edit.SetMaxBytes then edit:SetMaxBytes(M.MAX_BYTES) end
     scroll:SetScrollChild(edit)
@@ -506,7 +664,7 @@ local function build()
     local rowMeasure = edit:CreateFontString(nil, "BACKGROUND")
     rowMeasure:SetFontObject(ChatFontNormal)
     rowMeasure:SetPoint("TOPLEFT", edit, "TOPLEFT", 0, 0)
-    rowMeasure:SetWidth(W - 46)
+    rowMeasure:SetWidth(wide() - 46)
     rowMeasure:SetJustifyH("LEFT")
     rowMeasure:SetJustifyV("TOP")
     if rowMeasure.SetWordWrap then rowMeasure:SetWordWrap(true) end
@@ -524,7 +682,7 @@ local function build()
 
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hint:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 2, -6)
-    hint:SetWidth(W - 28)
+    hint:SetWidth(wide() - 28)
     hint:SetJustifyH("LEFT")
     hint:SetJustifyV("TOP")
     if hint.SetWordWrap then hint:SetWordWrap(true) end
@@ -579,7 +737,8 @@ local function build()
 
     scroll:SetScript("OnMouseWheel", function(self, delta)
         local maxScroll = math.max(0, (edit:GetHeight() or 0) - (self:GetHeight() or 0))
-        local v = math.max(0, math.min(maxScroll, (self:GetVerticalScroll() or 0) - delta * 20))
+        local _, line = E.RowOf(E.Text(), 0)
+        local v = math.max(0, math.min(maxScroll, (self:GetVerticalScroll() or 0) - delta * line * 3))
         self:SetVerticalScroll(v)
     end)
     edit:SetScript("OnTextChanged", function(self, userInput)
@@ -588,17 +747,26 @@ local function build()
         copy:SetEnabled(hasText)
         share:SetEnabled(hasText)
         if E.loading or not E.memoId then return end
-        if userInput then E.typedAt = M.Stamp() end
-        M.Set(E.memoId, self:GetText() or "")
+        if userInput then
+            E.typedAt = M.Stamp()
+            E.AskSuggest()
+        end
+        M.Set(E.memoId, E.Text())
         setStatus(nil)
     end)
     edit:SetScript("OnCursorChanged", function(self, x, y, _, h)
 
+        if E.source then return end
         x = Kit.Num(x) or 0
         local top, height = math.abs(Kit.Num(y) or 0), Kit.Num(h) or 0
-        local at = Kit.Num(self:GetCursorPosition())
+        local at, content = Kit.Num(self:GetCursorPosition()), self:GetText() or ""
+        -- 커서도 글도 그대로인데 다시 불리면 휠로 옮긴 화면을 커서 쪽으로 되돌리지 않는다.
+        local follow = at == nil or at ~= E.lastCursor or content ~= E.cursorText
+        if E.hold then follow = false end
+        if E.picker and E.picker:IsShown() then E.AskSuggest() end
+        E.cursorText = content
         if top == 0 and at and at > 0 then
-            local row, step = E.RowOf(self:GetText() or "", at)
+            local row, step = E.RowOf(content, at)
             if row and row > 0 then top = row * step end
         end
         if at ~= E.lastCursor then
@@ -607,7 +775,7 @@ local function build()
         end
         if at == nil or at ~= E.rowMovedTo then E.goalX = x end
         E.rowMovedTo = nil
-        E.DrawCursor(x, top, height)
+        if follow then E.DrawCursor(x, top, height) else E.PlaceCaret(x, -top, height) end
     end)
 
     local function blinkStep(gen)
@@ -634,6 +802,7 @@ local function build()
     edit:SetScript("OnEditFocusGained", function(self)
         E.typedAt = M.Stamp()
         self:EnableKeyboard(true)
+        E.Undress()
         if self.SetHyperlinksEnabled then self:SetHyperlinksEnabled(false) end
         if GameTooltip.IsOwned and GameTooltip:IsOwned(f) then GameTooltip:Hide() end
         placeholder:Hide()
@@ -646,9 +815,16 @@ local function build()
         E.blinkGen = (E.blinkGen or 0) + 1
         caret:Hide()
         if self.SetHyperlinksEnabled then self:SetHyperlinksEnabled(true) end
+        if not (E.picker and E.picker:IsShown() and E.picker:IsMouseOver()) then E.HidePicker() end
+        if f:IsShown() then E.Dress() end
         E.FitHeight()
     end)
-    edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    edit:SetScript("OnEscapePressed", function(self)
+        if E.picker and E.picker:IsShown() then E.HidePicker() else self:ClearFocus() end
+    end)
+    edit:SetScript("OnTabPressed", function()
+        if E.picker and E.picker:IsShown() then E.Pick(1) end
+    end)
 
     local function queueArrow(self, key, beforeNative)
         local dir = (key == "UP" or key == "UPARROW") and -1
@@ -673,6 +849,7 @@ local function build()
         end)
     end
     edit:SetScript("OnKeyDown", function(self, key) queueArrow(self, key, true) end)
+    if not edit:HasFocus() then edit:EnableKeyboard(false) end
     edit:SetScript("OnArrowPressed", function(self, key) queueArrow(self, key, false) end)
 
     local function mouseDown(_, button)
@@ -680,7 +857,7 @@ local function build()
         local point = E.MousePoint()
         if point then
             point.memo = E.memoId
-            point.text = edit:GetText() or ""
+            point.text = E.Text()
         end
         E.mousePress = point
     end
@@ -697,7 +874,7 @@ local function build()
             if E.pendingMouse ~= first then return end
             E.pendingMouse = nil
             if first.memo ~= E.memoId or not f:IsShown() or (E.copyPanel and E.copyPanel:IsShown())
-                or first.text ~= (edit:GetText() or "") then return end
+                or first.text ~= E.Text() then return end
             local at = dragging and last.at or first.at
             E.MoveCaret(at)
             if dragging and at ~= first.at then
@@ -727,7 +904,7 @@ local function build()
             E.mousePress, E.pendingMouse = nil, nil
             local raw = Kit.Str(text)
             if raw and raw:find("|H", 1, true) then
-                E.SendToChat(raw)
+                E.SendToChat(chatLink(raw))
                 return
             end
 
@@ -742,7 +919,7 @@ local function build()
                 if colour:match("^|c%x%x%x%x%x%x%x%x$") and content:sub(last + 1, last + 2) == "|r" then
                     first, last = first - 10, last + 2
                 end
-                E.SendToChat(content:sub(first, last))
+                E.SendToChat(chatLink(content:sub(first, last)))
             end
         else
             E.FocusEdit()
@@ -762,7 +939,7 @@ local function build()
     title:SetScript("OnEditFocusGained", function(self)
         E.titleBefore = self:GetText() or ""
         titleLine:Show()
-        self:SetWidth(TITLE_MAX_W)
+        self:SetWidth(titleMax())
         if GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         local memo = E.memoId and M.Get(E.memoId)
         if not M.Title(memo) then
@@ -795,6 +972,7 @@ local function build()
     end)
     f:SetScript("OnHide", function()
         E.pendingMouse, E.mousePress = nil, nil
+        E.HidePicker()
         if E.copyPanel then E.copyPanel:Hide() end
         if E.listPanel then E.listPanel:Hide() end
         if E.searchEdit then
@@ -809,6 +987,7 @@ local function build()
         if memo and not (memo.text or ""):find("%S") and not M.Title(memo) then M.Remove(id) end
         E.memoId = nil
     end)
+    addGrip(f)
     local pad = ns.GamePad
     if pad then
         if type(pad.KeepOnScreen) == "function" then pad.KeepOnScreen(f) end
@@ -847,7 +1026,7 @@ function E.UpdateTexts()
         ns.UIKit:FitFontString(E.listBtn.label, 68, 1)
     end
     E.hint:SetText(ns:L("memoHint"))
-    ns.UIKit:FitFontString(E.hint, W - 28, 2)
+    ns.UIKit:FitFontString(E.hint, wide() - 28, 2)
     E.deleteBtn.label:SetText(ns:L("memoDelete"))
     local hasText = copyText():find("%S") ~= nil
     if E.shareBtn then
@@ -870,7 +1049,7 @@ function E.UpdateTitle()
     title:SetCursorPosition(0)
     E.titleMeasure:SetText(title:GetText() or "")
     local w = (Kit.Num(E.titleMeasure:GetStringWidth()) or 0) + 12
-    title:SetWidth(math.max(60, math.min(TITLE_MAX_W, w)))
+    title:SetWidth(math.max(60, math.min(titleMax(), w)))
 end
 
 function E.SaveTitle(text)
@@ -920,7 +1099,7 @@ end
 
 local function layout(text)
     local edit = E.edit
-    local width = Kit.Num(edit:GetWidth()) or (W - 40)
+    local width = Kit.Num(edit:GetWidth()) or (wide() - 40)
     local font, size, flags = edit:GetFont()
     local cached = E.layout
     if cached and cached.text == text and cached.width == width and cached.font == font
@@ -1034,7 +1213,7 @@ function E.MousePoint()
     local rawX, rawY = GetCursorPosition()
     local x, y = Kit.Num(rawX), Kit.Num(rawY)
     if not (x and y and left and top and scale and scale > 0) then return nil end
-    local text = E.edit:GetText() or ""
+    local text = E.Text()
     local data = layout(text)
     local localX = x / scale - left
     local down = top - y / scale + (Kit.Num(scroll:GetVerticalScroll()) or 0)
@@ -1066,12 +1245,14 @@ end
 
 function E.FitHeight()
     local edit, measure = E.edit, E.rowMeasure
-    local text = edit:GetText() or ""
+    local text = E.Text()
     local data = layout(text)
     measure:SetText(text)
     local h = math.max(E.scroll:GetHeight() or 0, (Kit.Num(measure:GetStringHeight()) or 0) + 20,
         #data.rows * data.step + 20, 40)
     edit:SetHeight(h)
+    local limit = math.max(0, h - (E.scroll:GetHeight() or 0))
+    if (E.scroll:GetVerticalScroll() or 0) > limit then E.scroll:SetVerticalScroll(limit) end
     if E.scrollBar then E.scrollBar:Sync() end
     E.placeholder:SetShown(text == "" and not edit:HasFocus())
 end
@@ -1094,6 +1275,123 @@ function E.FocusEdit()
     pcall(edit.SetCursorPosition, edit, math.min(Kit.Num(E.cursor) or len, len))
 end
 
+local PICK_ROWS, PICK_H = 6, 22
+
+local function buildPicker()
+    local p = CreateFrame("Frame", nil, E.frame, "BackdropTemplate")
+    p:SetFrameLevel(E.frame:GetFrameLevel() + 30)
+    p:SetWidth(270)
+    p:SetClampedToScreen(true)
+    p:EnableMouse(true)
+    ns.UIKit:ApplyBackdrop(p)
+    p:SetBackdropColor(0.071, 0.094, 0.122, 0.98)
+    p:SetBackdropBorderColor(0.788, 0.643, 0.937, 0.95)
+    p.rows = {}
+    for i = 1, PICK_ROWS do
+        local row = CreateFrame("Button", nil, p)
+        row:SetHeight(PICK_H)
+        row:SetPoint("TOPLEFT", 4, -4 - (i - 1) * PICK_H)
+        row:SetPoint("TOPRIGHT", -4, -4 - (i - 1) * PICK_H)
+        row.back = row:CreateTexture(nil, "BACKGROUND")
+        row.back:SetAllPoints()
+        row.back:SetColorTexture(0.788, 0.643, 0.937, 0.22)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(16, 16)
+        row.icon:SetPoint("LEFT", 4, 0)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", -4, 0)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row:SetScript("OnEnter", function(self)
+            self.back:Show()
+            if not self.id then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.id)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function(self)
+            self.back:SetShown(i == 1)
+            if not GameTooltip.IsOwned or GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+        row:SetScript("OnClick", function() E.Pick(i) end)
+        p.rows[i] = row
+    end
+    p.hint = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.hint:SetPoint("BOTTOMLEFT", 8, 6)
+    p.hint:SetPoint("BOTTOMRIGHT", -8, 6)
+    p.hint:SetJustifyH("LEFT")
+    p.hint:SetWordWrap(false)
+    p:Hide()
+    E.picker = p
+    return p
+end
+
+function E.HidePicker()
+    E.pick, E.askGen = nil, (E.askGen or 0) + 1
+    if E.picker then E.picker:Hide() end
+end
+
+-- 글자가 다 들어온 다음 프레임에 한 번만 찾는다(한글은 한 글자가 끝날 때마다 들어온다).
+function E.AskSuggest()
+    local gen = (E.askGen or 0) + 1
+    E.askGen = gen
+    C_Timer.After(0, function() if E.askGen == gen then E.Suggest() end end)
+end
+
+function E.Suggest()
+    local edit = E.edit
+    if not (E.memoId and edit:HasFocus()) then return E.HidePicker() end
+    local text, at = E.Text(), Kit.Num(edit:GetCursorPosition()) or 0
+    local ok, list, from, frag = pcall(M.Suggest, text, at, PICK_ROWS)
+    if not ok or not list then return E.HidePicker() end
+    local p = E.picker or buildPicker()
+    E.pick = { list = list, from = from, frag = frag, memo = E.memoId }
+    for i, row in ipairs(p.rows) do
+        local item = list[i]
+        row.id = item and item.id
+        if item then
+            local info = Kit.Items.Get(item.id)
+            row.icon:SetTexture(info and info.icon or M.NOTE_ICON)
+            row.name:SetText("|c" .. M.ItemColor(item.id) .. item.name .. "|r")
+            row.back:SetShown(i == 1)
+        end
+        row:SetShown(item ~= nil)
+    end
+    p.hint:SetText(ns:L("memoPickHint"))
+    ns.UIKit:FitFontString(p.hint, 254, 1)
+    p:SetHeight(#list * PICK_H + 28)
+    p:ClearAllPoints()
+    p:SetPoint("TOPLEFT", E.caret, "BOTTOMLEFT", 0, -4)
+    p:Show()
+end
+
+function E.Pick(index)
+    local pick, edit = E.pick, E.edit
+    local item = pick and pick.list[index]
+    if not item or pick.memo ~= E.memoId then return E.HidePicker() end
+    local text = E.Text()
+    local at = Kit.Num(edit:HasFocus() and edit:GetCursorPosition() or E.cursor) or 0
+    E.HidePicker()
+    local typedEnd = pick.from + #pick.frag - 1
+    -- 고르는 사이 조합하던 글자가 마저 들어왔으면 그 글자까지 바꾼다.
+    if text:sub(pick.from, typedEnd) ~= pick.frag or at < typedEnd or at - typedEnd > 12
+        or text:sub(typedEnd + 1, at):find("[%s|]") then return end
+    local new = text:sub(1, pick.from - 1) .. item.name .. text:sub(at + 1)
+    if #new > M.MAX_BYTES then
+        setStatus("memoFull")
+        return
+    end
+    E.Undress()
+    holdView()
+    putText(new, M.MAX_BYTES)
+    M.Set(E.memoId, new)
+    E.typedAt = M.Stamp()
+    setStatus(nil)
+    E.cursor = pick.from - 1 + #item.name
+    E.MoveCaret(E.cursor)
+end
+
 function E.Open(id, focus)
     local memo = M.Get(id)
     if not memo then return false end
@@ -1106,10 +1404,16 @@ function E.Open(id, focus)
     E.caretPlaced = false
     E.lastCursor, E.previousCursor, E.cursorMovedAt, E.goalX = nil, nil, nil, nil
     E.arrowPress, E.mousePress, E.pendingMouse, E.rowMovedTo = nil, nil, nil, nil
-    E.loading = true
-    E.edit:SetText(memo.text or "")
-    E.loading = false
+    E.HidePicker()
+    E.source = nil
+    if not focus then holdView() end
+    putText(memo.text or "", M.MAX_BYTES)
+    if E.shownId ~= id then
+        E.shownId = id
+        E.scroll:SetVerticalScroll(0)
+    end
     E.frame:Show()
+    if not focus then E.Dress() end
     E.UpdateTexts()
     if focus then E.FocusEdit() end
     return true
@@ -1168,6 +1472,7 @@ end
 function E.InsertLink(link)
     if type(link) ~= "string" or link == "" or not (E.frame and E.frame:IsShown() and E.memoId) then return false end
     local edit = E.edit
+    E.Undress()
     local text = edit:GetText() or ""
     if #text + #link > M.MAX_BYTES then
         setStatus("memoFull")

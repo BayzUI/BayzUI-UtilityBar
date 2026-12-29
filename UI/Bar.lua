@@ -1107,7 +1107,18 @@ on("PLAYER_REGEN_ENABLED", function()
     usable()
 end)
 on("BAG_UPDATE", function(_, _, bag) if ns.ready then ns.Catalog.MarkBag(bag) end end)
-on("BAG_UPDATE_DELAYED", function() if ns.ready then P.MarkAll("counts") end end)
+-- 가방 알림 직후에는 게임이 옛 개수로 답할 때가 있고 그 뒤 알림이 다시 오지 않아, 잠시 뒤 한 번 더 읽는다.
+local recount = false
+on("BAG_UPDATE_DELAYED", function()
+    if not ns.ready then return end
+    P.MarkAll("counts")
+    if recount or not (C_Timer and type(C_Timer.After) == "function") then return end
+    recount = true
+    C_Timer.After(1, function()
+        recount = false
+        P.MarkAll("counts")
+    end)
+end)
 on("PLAYER_EQUIPMENT_CHANGED", function(_, _, slot) if ns.ready then ns.Catalog.MarkSlot(slot) end end)
 on("SPELLS_CHANGED", function()
     if not ns.ready then return end
@@ -1129,10 +1140,16 @@ on("TRAIT_CONFIG_UPDATED", usable)
 on("ACTION_USABLE_CHANGED", usable)
 on("PLAYER_TARGET_CHANGED", usable)
 onPlayer("UNIT_POWER_UPDATE", usable)
-for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
+for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
     "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
     on(event, usable)
 end
+-- 로딩 화면 동안 지나간 재사용 대기는 알림이 다시 오지 않아 도착해서 직접 읽는다. 막 도착하면 게임이 0초로 답하기도 해 잠시 뒤 한 번 더 읽는다.
+on("PLAYER_ENTERING_WORLD", function()
+    usable()
+    P.MarkAll("cooldown")
+    if C_Timer and type(C_Timer.After) == "function" then C_Timer.After(2, function() P.MarkAll("cooldown") end) end
+end)
 on("UPDATE_SHAPESHIFT_FORM", function() P.MarkAll("forms") end)
 on("UPDATE_SHAPESHIFT_FORMS", function() P.MarkAll("forms") end)
 for _, event in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_START",
