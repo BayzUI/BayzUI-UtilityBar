@@ -1,9 +1,17 @@
-# v1.0.7
+# v1.0.8
 
 ### 한국어
-- 추가: 새 낚시 미끼와 무기 강화 아이템 등 빠져 있던 아이템을 무기 강화 칸에서 알아봅니다.
-- 수정: 직업 기술 목록에서 게임에 없는 기술을 빼고 빠진 주술사 기술을 더했습니다.
+- 추가: 메모에 적은 아이템, 스킬, 제조법 이름을 링크로 보여 주고, 입력하는 동안 이름을 자동으로 완성합니다. BayzUI - Data를 함께 업데이트해 주세요.
+- 추가: 메모 창 크기를 오른쪽 아래 모서리로 조절할 수 있습니다.
+- 변경: 메모 창의 마우스 휠이 한 번에 세 줄씩 움직입니다. 메모 공유에서 길드 채팅을 뺐습니다.
+- 수정: 순간이동 뒤 재사용 대기시간이 바에 표시되지 않을 수 있던 문제를 고쳤습니다.
+- 수정: 가방이 바뀐 뒤 아이템 개수가 옛 숫자로 남을 수 있던 문제를 고쳤습니다.
+- 수정: 메모 창을 여는 동안 키보드 입력이 듣지 않을 수 있던 문제를 고쳤습니다.
 
 ### English
-- Added: the weapon buff slot now recognizes items that were missing, such as new fishing lures and weapon enhancements.
-- Fixed: removed an ability that is not in the game from the class lists and added a missing shaman ability.
+- Added: item, spell and recipe names written in a memo are shown as links, and names are completed while you type. Please update BayzUI - Data as well.
+- Added: resize the memo window from its bottom right corner.
+- Changed: the mouse wheel now moves the memo three lines at a time. Guild chat was removed from memo sharing.
+- Fixed: a cooldown could be missing from the bar after a teleport.
+- Fixed: an item count could keep its old number after your bags changed.
+- Fixed: the keyboard could stop responding while the memo window was open.
